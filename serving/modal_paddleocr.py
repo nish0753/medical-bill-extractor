@@ -9,6 +9,7 @@ Runs as an ephemeral app: the GPU exists only for the duration of the command.
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -17,6 +18,18 @@ import modal
 PADDLE_VERSION = "3.3.1"  # paddlepaddle-gpu, from Paddle's official CUDA 12.6 wheel index (not on PyPI)
 PADDLEOCR_VERSION = "3.7.0"
 GPU = "L4"  # 24 GB; OCR models are small, so a cheap GPU is enough
+# PADDLE_VARIANT picks the detection settings. "default" is the 2026-11-21 benchmark run (97.1% dev).
+# "rapidlike" copies RapidOCR's, which read 99.1% of dev amounts with the same PP-OCRv5 server models: never
+# shrink the page below 4000 px on its long side, lower box threshold, slightly larger box padding. PaddleOCR's
+# misses were small numbers not detected at all (163, 15000.00, 1012.5), so detection is the suspect (2026-11-26).
+VARIANTS: dict[str, dict] = {
+    "default": {},
+    "rapidlike": {"text_det_limit_type": "max", "text_det_limit_side_len": 4000,
+                  "text_det_box_thresh": 0.5, "text_det_unclip_ratio": 1.6},
+}
+VARIANT = os.environ.get("PADDLE_VARIANT", "default")
+if VARIANT not in VARIANTS:
+    raise SystemExit(f"PADDLE_VARIANT must be one of {', '.join(VARIANTS)}")
 
 image = (
     modal.Image.from_registry("nvidia/cuda:12.6.3-cudnn-runtime-ubuntu22.04", add_python="3.12")
@@ -25,6 +38,7 @@ image = (
     .pip_install(f"paddlepaddle-gpu=={PADDLE_VERSION}",
                  index_url="https://www.paddlepaddle.org.cn/packages/stable/cu126/")
     .pip_install(f"paddleocr=={PADDLEOCR_VERSION}")
+    .env({"PADDLE_VARIANT": VARIANT})  # the container re-imports this file; keep both sides on one variant
 )
 models = modal.Volume.from_name("paddle-models", create_if_missing=True)  # PaddleX model downloads, kept between runs
 
@@ -44,6 +58,7 @@ class Ocr:
             use_doc_unwarping=False,  # flat scans; unwarping can distort table rows
             use_textline_orientation=True,
             device="gpu",
+            **VARIANTS[VARIANT],
         )
         models.commit()
 

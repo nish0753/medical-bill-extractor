@@ -32,12 +32,44 @@ PDFS = REPO.parent / "TRAINING_SAMPLES"
 
 
 MIME = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+OCR_BENCH = REPO / "eval" / "outputs" / "ocr-bench"
+_ocr_pages: dict[str, dict] = {}  # page file -> {"lines": [...]}, when --ocr names a benchmark engine
+_ocr_doc: dict[str, object] = {"stem": None, "next": 1}
+
+
+def use_bench_ocr(engine: str) -> None:
+    """Replace the pipeline's per-page Tesseract call with the saved output of an OCR-benchmark engine.
+
+    The benchmark rendered the same PDFs at the same 200 DPI with pdf2image, so page k of a document is
+    <stem>_p<k>.png there. The pipeline OCRs pages one at a time, in order, so a per-document counter maps
+    each call to its page. Only the OCR text changes; images, prompt and batches stay as in the app.
+    """
+    from app import extractor
+
+    if extractor.PDF_DPI != 200:
+        raise SystemExit(f"--ocr needs PDF_DPI=200 (the benchmark's renders); it is {extractor.PDF_DPI}")
+    path = OCR_BENCH / f"{engine}.json"
+    if not path.exists():
+        raise SystemExit(f"No OCR benchmark output {path}; see eval/ocr_bench.py")
+    _ocr_pages.update(json.loads(path.read_text()))
+
+    async def bench_ocr(_image) -> str:
+        name = f"{_ocr_doc['stem']}_p{_ocr_doc['next']:02d}.png"
+        _ocr_doc["next"] = int(_ocr_doc["next"]) + 1
+        if name not in _ocr_pages:
+            raise RuntimeError(f"{engine} has no OCR for {name}")
+        return "\n".join(line["text"] for line in _ocr_pages[name]["lines"])
+
+    extractor._extract_ocr_text = bench_ocr
 
 
 async def run_one(path: Path) -> dict:
     from app.extractor import extract_bill_data
     from app.main import build_response
 
+    _ocr_doc.update(stem=path.stem, next=1)
+    if _ocr_pages and path.suffix.lower() != ".pdf":
+        raise SystemExit("--ocr covers the 15 training PDFs only")
     try:
         result = await extract_bill_data(path.read_bytes(), MIME[path.suffix.lower()])
         return build_response(result)
@@ -87,6 +119,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--backend", choices=("gemini", "qwen-modal", "modal-vllm"), default="gemini")
     ap.add_argument("--budget-usd", type=float, help="stop when elapsed time x --gpu-rate reaches this")
     ap.add_argument("--gpu-rate", type=float, default=0.0, help="USD per hour of the endpoint's GPU")
+    ap.add_argument("--ocr", help="OCR text from an eval/outputs/ocr-bench engine (e.g. paddleocr, nemotron-parse-2.0) "
+                                  "instead of the app's Tesseract; training PDFs only")
     args = ap.parse_args(argv)
 
     sys.path.insert(0, str(REPO))
@@ -123,6 +157,14 @@ def main(argv: list[str] | None = None) -> int:
             headers={"Modal-Key": key.strip(), "Modal-Secret": secret.strip()},
             extra_body={"chat_template_kwargs": {"enable_thinking": False}},
         )
+    if args.ocr:
+        use_bench_ocr(args.ocr)
+        meta_path = args.out / "_run_meta.json"
+        meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+        if meta.setdefault("_ocr", args.ocr) != args.ocr:
+            print(f"{args.out} was run with --ocr {meta['_ocr']}; use another --out")
+            return 1
+        meta_path.write_text(json.dumps(meta, indent=2) + "\n")
     try:
         asyncio.run(run_all(files, args.out, args.force, args.pause, args.budget_usd, args.gpu_rate))
     finally:

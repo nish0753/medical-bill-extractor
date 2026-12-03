@@ -25,7 +25,9 @@ MINUTES = 60
 # name -> default. None means required at deploy time.
 SETTINGS: dict[str, str | None] = {
     "SERVE_GPU": "H100",  # owner, 2026-11-21 (A100-80GB was too slow); e.g. "L40S", "A100-80GB", "H100:2"
+    "SERVE_APP_NAME": "bill-vlm",  # Modal app; the live 8B deploy uses bill-vlm-live (architecture.md, Live Self-hosted Path)
     "SERVE_MODEL_ID": "Qwen/Qwen3.6-35B-A3B",
+    "SERVE_MODEL_REVISION": "main",  # pin a Hub commit for deploys that eval results depend on
     "SERVE_MODEL_NAME": "medical-bill",
     "SERVE_MAX_MODEL_LEN": "32768",
     "SERVE_MAX_CONTAINERS": "1",
@@ -69,7 +71,7 @@ vllm_image = (
 )
 download_image = modal.Image.debian_slim(python_version="3.12").uv_pip_install("huggingface_hub").env(S)
 
-app = modal.App("bill-vlm")
+app = modal.App(S["SERVE_APP_NAME"])
 
 
 @app.function(image=download_image, volumes={"/root/.cache/huggingface": hf_cache}, timeout=60 * MINUTES)
@@ -77,7 +79,7 @@ def download() -> None:
     """Fetch the weights into the hf-cache volume, so the first GPU start doesn't pay for the download."""
     from huggingface_hub import snapshot_download
 
-    path = snapshot_download(os.environ["SERVE_MODEL_ID"])
+    path = snapshot_download(os.environ["SERVE_MODEL_ID"], revision=os.environ["SERVE_MODEL_REVISION"])
     hf_cache.commit()
     print(f"Weights cached at {path}")
 
@@ -95,7 +97,7 @@ def download() -> None:
 @modal.web_server(port=PORT, startup_timeout=20 * MINUTES, requires_proxy_auth=True)
 def serve() -> None:
     cmd = [
-        "vllm", "serve", os.environ["SERVE_MODEL_ID"],
+        "vllm", "serve", os.environ["SERVE_MODEL_ID"], "--revision", os.environ["SERVE_MODEL_REVISION"],
         "--served-model-name", os.environ["SERVE_MODEL_NAME"],
         "--host", "0.0.0.0",
         "--port", str(PORT),
