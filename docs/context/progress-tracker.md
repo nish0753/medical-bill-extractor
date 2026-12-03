@@ -8,7 +8,7 @@ Update this file after every meaningful implementation change.
 
 ## Current Goal
 
-- M1 (lean): every sample page becomes an upright image plus words with positions, from the PDF text layer when it passes the quality check, otherwise from RapidOCR on CPU. Units M1.1–M1.5 under Next Up; M1.1 done, **next: M1.2 (ingest)**.
+- M1 (lean): every sample page becomes an upright image plus words with positions, from the PDF text layer when it passes the quality check, otherwise from RapidOCR on CPU. Units M1.1–M1.5 under Next Up; M1.1 and M1.2 done, **next: M1.3 (PDF text layer)**.
 
 ## Completed
 
@@ -78,6 +78,7 @@ Update this file after every meaningful implementation change.
   - vs Qwen3.5-9B + Nemotron 2.0 (L3 r3): dev recall 92.3% vs 98.8%, amounts 100.0% vs 99.5%; test recall 99.0% vs 95.8%. Gemini's dev misses are almost all sample 13's breakdown rows (164/221; 205 in the broken run, so this varies between runs) plus sample 3 (handwritten, 0/2). Sample 12 is 150/150. One run each.
 - **Baseline re-saved (2026-12-03, owner):** `eval/baselines/latest.json` is now the Gemini r7 run (dev recall 92.3%, pages counted), so the regression gate compares new work with today's app, not the pre-page-fix run of 2026-11-20.
 - **M1.1 done (2026-12-03):** `app/core/settings.py` (frozen `Settings`, `load_settings(env, env_file)`, cached `get_settings()`; environment beats `.env`; invalid values raise `SettingsError` naming the variable; the API key is checked only by `require_google_api_key()`), `app/models/enums.py` (`TextSource`), `app/models/internal.py` (`BBox` normalised 0–1 with `union` and `vertical_overlap`, `Word`, `TextLine.from_words`, `PageText`). Tests in `tests/core/`, `tests/models/` (31); offline suite 124 passed. `/data/` (the future `DATA_DIR`) is ignored by git, Docker and gcloud. The old pipeline is untouched.
+- **M1.2 done (2026-12-03):** `app/pipeline/ingest.py`: `ingest(bytes, settings)` → `IngestedDocument` (kind, file sha256, source bytes kept for the text layer, `RenderedPage`s with `page_no`, RGB image, `page_hash`). Type from the first bytes (`%PDF-` anywhere in the first 1 KB, JPEG, PNG); `IngestError` with codes `empty_file`, `unsupported_type`, `unreadable_file`; poppler missing is a server error, not the user's. EXIF orientation applied to images; transparency painted onto white. `FileKind` added to `models/enums.py`. All 15 samples: 50 pages, page counts equal the answer key, **every page pixel-identical to the OCR benchmark's renders** (so benchmark OCR scores carry over), 9.3 s in total at 200 DPI on the M2. Tests: `tests/pipeline/test_ingest.py` (20); offline suite 144 passed. Note: all pages are held in memory (~11 MB each at 200 DPI), fine for the lean sync version; a page-count limit is still an open question.
 - Tracing on Render (2026-11-21): no traces arrived because Render never had the LangSmith variables (`.env` is not in the image; `render.yaml` only set `GOOGLE_API_KEY`), and the old "tracing on" log line was lost because `tracing.setup()` runs before logging is configured. Fixed: `tracing.status()` is logged by `app/main.py` at startup with the reason when off; `render.yaml` lists the LangSmith variables (key `sync: false`, environment `production`, images off).
 - Runner notes: `eval/backends.py` swaps only the model call (OpenAI-compatible API); images are re-saved as RGB because SGLang's Qwen processor rejects grayscale.
 
@@ -88,7 +89,7 @@ Lean M1 (owner, 2026-12-03). One unit at a time; each ends with offline tests an
 | # | Unit | Done when |
 |---|---|---|
 | ~~M1.1~~ ✅ | `app/core/settings.py` (one settings object) and `app/models/internal.py` (`Word`, `TextLine`, `PageText`), new modules beside the old pipeline | Settings read once; models validated by tests; old pipeline and its tests untouched |
-| M1.2 | `pipeline/ingest.py`: detect type from first bytes, render PDF pages (200 DPI, matching the OCR benchmark), EXIF orientation for images, `page_hash` | All 15 samples render with the right page count, including damaged streams; offline tests |
+| ~~M1.2~~ ✅ | `pipeline/ingest.py`: detect type from first bytes, render PDF pages (200 DPI, matching the OCR benchmark), EXIF orientation for images, `page_hash` | All 15 samples render with the right page count, including damaged streams; offline tests |
 | M1.3 | `pipeline/page_text.py`: PDF text layer with word positions + quality check (P1) | Sample 7's garbage layer is rejected; samples 9 and 10 accepted; tests on both |
 | M1.4 | `pipeline/ocr.py`: RapidOCR (CPU) words → `TextLine`s; choose the model size by measuring | Seconds per page and share of answer-key amounts found (via `eval/ocr_bench.py`) recorded for server vs smaller models; choice recorded here |
 | M1.5 | `pipeline/rotation.py`: retry at 90/180/270° when text is weak | Sample 3 comes out upright; no upright page is rotated |

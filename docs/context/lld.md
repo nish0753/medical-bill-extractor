@@ -274,7 +274,7 @@ stateDiagram-v2
 
 1. Detect the type from the first bytes (`%PDF`, JPEG, PNG). Anything else gets `400`.
 2. PDF: render each page at `RENDER_DPI` with pdf2image, tolerating damaged streams (the samples log stream errors but still render). Image: one page, with the EXIF orientation applied.
-3. `page_hash` = sha256 of the rendered PNG bytes.
+3. `page_hash` = sha256 of the page's RGB pixels plus its size (changed 2026-12-03 from the PNG bytes, so the hash doesn't depend on the PNG encoder). Transparent images are painted onto white first. Rotation (step 4) is a separate module, built in M1.5.
 4. **Rotation:** run RapidOCR at 0° and score the page (sum of confidence × characters). If the score is below a threshold, or most text boxes are taller than wide, retry at 90°, 180° and 270° and keep the best. The chosen page is stored rotated upright.
 
 ### 7.2 Page text (`page_text.py`, `ocr.py`)

@@ -5,6 +5,14 @@ from __future__ import annotations
 from enum import Enum
 
 
+class FileKind(str, Enum):
+    """Accepted upload types, detected from the file's first bytes, never from its declared type."""
+
+    PDF = "pdf"
+    JPEG = "jpeg"
+    PNG = "png"
+
+
 class TextSource(str, Enum):
     """Where a page's words came from."""
 
