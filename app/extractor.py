@@ -50,8 +50,10 @@ _workflow = None
 
 
 class LLMLineItem(BaseModel):
-    item_name: str = Field(default="")
-    item_amount: float = Field(default=0.0)
+    # Required, with no default: a default makes the field optional in the function-calling schema, and
+    # Gemini 2.5 Flash then sometimes omits the name entirely (163 blank names in the 2026-12-03 run).
+    item_name: str = Field(description="The item's name or description exactly as printed")
+    item_amount: float
     item_rate: float = Field(default=0.0)
     item_quantity: float = Field(default=0.0)
 
@@ -457,6 +459,7 @@ async def call_gemini_api_async(media_payloads: list[tuple[str, bytes]], ocr_con
     4. **Exact Values**: Extract 'item_amount' exactly as shown.
     5. **Page Mapping**: The input images correspond to pages 1, 2, 3... in order. Assign items to the correct 'page_no'.
     6. **Use OCR Context**: Raw OCR text is provided below to help you decipher blurry text or ambiguous numbers. Use it to validate your visual understanding.
+    7. **Charged Amount Column**: If a row prints more than one amount (e.g. 'Gross' and 'Net', or 'Amount' and 'Company Amount'), 'item_amount' is the amount actually charged: the column that adds up to the printed subtotals and bill total (Net, not Gross). Keep 'item_rate' as the printed rate.
 
     Output strictly in JSON format matching this structure:
     {
