@@ -16,3 +16,6 @@ venv/
 # Evaluation artefacts quote real bill lines; keep them out of git (the answer key lives outside the repo)
 eval/outputs/
 eval/reports/
+
+# New pipeline data folder (DATA_DIR): page images, page text and Gemini responses from real bills
+/data/

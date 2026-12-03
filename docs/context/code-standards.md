@@ -33,11 +33,12 @@
 
 ## FastAPI
 
-- Route handlers only validate, enqueue and read results (architecture invariant 6).
+- Route handlers only validate, enqueue and read results (architecture invariant 6). Exception until the queue exists: the lean `POST /v2/extract` runs the pipeline in the request, through `app/runner.py` only.
 - Failures return a consistent body with `status` and an `error` reason; no stack traces leak to the client.
 
 ## Interfaces (API / CLI / jobs)
 
+- Lean version: `POST /v2/extract` (file or URL, `?view=core|full`) returns the Document synchronously (`lld.md` §0.1). The job endpoints below come with the queue.
 - `POST /jobs` accepts a file or a URL (http/https only, with a size limit) and returns `job_id`.
 - `GET /jobs/{id}` returns the status, then the result in `?view=core` or `?view=full`.
 - The review endpoints list flagged documents and save corrections.

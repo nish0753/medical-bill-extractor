@@ -14,6 +14,44 @@ Approved by the owner on 2026-11-20 when M0 started. Marked **(P)** below; thres
 - **P6:** Injected-error tests of the checks (§11.4).
 - **P7:** Development/test split and the upload cycle (§11.1).
 
+## 0.1 Lean version (owner, 2026-12-03)
+
+The first build is a lean subset of this design. Everything below §1 still describes the full design; this section lists what the lean version changes or leaves out. Deferred parts keep their design here, so they can be added later without redesign.
+
+**Built:** stages 1 (ingest, rotation), 2 (page text), 4 (extraction), 5 (number grounding, §8.2), 6 (arithmetic, §8.1, §8.4, §8.5), 7 (roles, §8.6), 10 (confidence and status, §8.9), 11 (output views, §10), plus the injected-error tests (§11.4).
+
+**Deferred:** classification (§7.3), name grounding (P3, §8.3), coverage (P4, §8.7), serial continuity (P5, §8.8), repair and second reading (§9), the job queue, worker and SQLite tables (§4.1, §6.1), the review page (§5.2), and the stability runs (§11.5).
+
+**Changes:**
+
+| Topic | Full design | Lean version |
+|---|---|---|
+| Model calls | One page per call | **Two pages per call** (`BATCH_SIZE`, default 2). The prompt names each image's page; code assigns the physical `page_no` (invariant 5). Context (§3.3) is carried from one batch to the next |
+| Classification | Separate Flash-Lite call per page (§7.3) | Folded into the extraction output, **per page**: `page_type`, `starts_new_bill`, `bill_label_hint`, `is_handwritten`, `column_headers[]`. No extra call. Bill grouping follows §7.3's rule on these fields |
+| API | `POST /jobs` + polling (§5.1) | **`POST /v2/extract`**: multipart `file` or JSON `{"url"}`, runs the pipeline inside the request, returns the Document in `?view=core\|full`. Same validation and error body as §5.1. The old `/extract-bill-data` and `/extract-from-file` stay unchanged until the new pipeline replaces them (M4) |
+| Storage | SQLite + data folder (§4) | Data folder only (`DATA_DIR`), used as the cache: page text by `page_hash`, Gemini responses by cache key (§6.2). Lost on a Cloud Run restart, which only costs a re-read |
+| Rate limiting | `rate_ledger` table (§6.2) | In-process limiter per model; quota errors back off as in §6.2. A day-limit hit fails the request with a clear `quota_exhausted` error (no queue to wait in) |
+| Confidence caps | Include P3–P5 and second-reading caps | Only the caps whose checks exist: ungrounded, weakly grounded, row maths, handwritten, reconciliation, unreadable page |
+| Status | `passed` requires no P3–P5 flags | Same rule without the deferred flags. Trusted precision shows whether that is strict enough |
+
+**Module layout (lean subset of §1):**
+
+```
+app/
+├─ core/       settings.py
+├─ models/     document.py, internal.py, llm_io.py, enums.py
+├─ storage/    files.py, cache.py
+├─ pipeline/   ingest.py, rotation.py, page_text.py, ocr.py, extract.py, llm_client.py, prompts/
+├─ checks/     numbers.py, grounding.py, columns.py, arithmetic.py, roles.py, confidence.py
+├─ output/     views.py
+├─ runner.py   runs the stages for one document
+└─ (existing) main.py, extractor.py, schemas.py, tracing.py: the old pipeline, kept until M4
+```
+
+The dependency rules of §1 still apply: `checks/` is pure, only `pipeline/llm_client.py` calls Gemini, only `storage/` touches the file system. Tracing reuses `app/tracing.py`.
+
+**Evaluation:** `eval/run_baseline.py` gets a `--pipeline new` option that calls `runner.py` and saves the Document; it is scored with `run_eval --format contract`.
+
 ---
 
 ## 1. Module layout
@@ -61,15 +99,16 @@ flowchart LR
 
 ## 2. Configuration (`core/settings.py`)
 
-One settings object, read once at startup from environment variables or `.env`. Nothing else reads environment variables.
+One settings object, read once at startup from environment variables or `.env` (environment wins over the file). Nothing else in the new pipeline reads environment variables. **Built in M1.1 (2026-12-03)** with the lean subset: `GOOGLE_API_KEY` (checked only when extraction needs it), `DATA_DIR`, `RENDER_DPI`, `MAX_UPLOAD_MB`, `MODEL_EXTRACT`, `BATCH_SIZE`, `OCR_WORKERS`, `MONEY_TOL`; the rest arrive with their stages. Tests build their own with `load_settings({...}, env_file=None)`.
 
 | Setting | Default | Purpose |
 |---|---|---|
 | `GOOGLE_API_KEY` | (required) | Gemini key |
 | `DATA_DIR` | `./data` | Root for the database and files |
-| `RENDER_DPI` | 250 | Page rendering resolution |
+| `RENDER_DPI` | 200 (was 250; 200 matches the OCR benchmark's renders, 2026-12-03) | Page rendering resolution |
 | `MAX_UPLOAD_MB` | 20 | Upload size limit |
 | `MODEL_EXTRACT` / `MODEL_CLASSIFY` / `MODEL_REPAIR` | gemini-2.5-flash / gemini-2.5-flash-lite / gemini-2.5-pro | Model per job |
+| `BATCH_SIZE` | 2 | Pages per extraction call (lean version, §0.1) |
 | `RPM_<model>`, `RPD_<model>` | free-tier values, confirmed in M1 | Rate limits per model |
 | `MAX_LLM_CALLS_PER_DOC` | 3 × pages + 20 | Budget per document |
 | `REPAIR_MAX_ATTEMPTS` | 2 | Per section |

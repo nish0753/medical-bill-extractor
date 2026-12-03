@@ -9,7 +9,7 @@ A service that takes a hospital or pharmacy bill (PDF or image, 1 to 100+ pages,
 1. Extract all printed line items: name, quantity, rate, amount, section, date, page.
 2. Count each rupee once. Summary lines and breakdown lines are kept but flagged, never double-counted.
 3. Never present an invented value as trusted. Every value is checked against the page text and the bill's own arithmetic.
-4. Use zero paid model or OCR services (free-tier Gemini plus local OCR).
+4. Use no paid model or OCR **APIs**. The core pipeline must run on free-tier Gemini plus local OCR. Exception (owner, 2026-11-25): the live demo may use self-hosted models on the owner's Modal GPUs. They are billed per second only while running, and capped at about 10 GPU runs a day.
 5. Meet the accuracy targets set after the M0 baseline (see Quality and Evaluation).
 
 ## Core Flow
@@ -101,11 +101,16 @@ Each rule comes from a real case in `../TRAINING_SAMPLES/`.
 - The extraction pipeline, checks and confidence scoring.
 - The evaluation scorer and answer-key maintenance.
 - The review page.
+- The public product page and demo (Cloud Run), with the self-hosted GPU path and Gemini fallback.
+
+### Lean first version (owner, 2026-12-03)
+
+The redesign is built lean first: ingest, page text, extraction, grounding, arithmetic, roles, confidence and output, served **synchronously** by `POST /v2/extract`. Deferred until it works: page classification as a separate step, repair, second reading, the extra checks (name on row, coverage, serial numbers), async jobs (so very long bills, such as 90 pages, are not supported yet) and the review page. Core Flow steps 1, 3 and 5 and Success Criteria 1 and 4 apply once those parts are built. Details: `lld.md` §0.1.
 
 ### Out of Scope
 
 - Patient demographics, diagnosis coding, insurance adjudication.
-- Paid LLMs or paid OCR services.
+- Paid LLM or OCR APIs. Self-hosted open models on Modal for the live demo are in scope (see `architecture.md`, Live Self-hosted Path).
 - Redacting patient details before pages are sent to the LLM (declined; see `architecture.md`, Security and Data Handling).
 
 ## Success Criteria
