@@ -10,6 +10,7 @@ The project is being redesigned spec-first. Before implementing anything, read `
 - `code-standards.md` covers commands and conventions.
 - `lld.md` covers the low-level design: modules, data models, tables, API contracts, check algorithms and the evaluation harness.
 - `progress-tracker.md` covers the current milestone, open questions and decisions.
+- `ui-context.md` covers the product page's visual tokens and layout (`app/static/index.html`).
 
 Follow `docs/context/ai-workflow-rules.md`, and update `progress-tracker.md` after each completed unit. The sections below describe the **current** (pre-redesign) code.
 
@@ -39,7 +40,9 @@ The `dev`/`test` split is in `eval/splits.yaml`. Only inspect individual failure
 
 Comparison model on Modal (offline only, never called by `app/`): `SERVE_GPU=<gpu> modal deploy serving/modal_vllm.py`, then `python -m eval.run_baseline --backend modal-vllm ...`. See `architecture.md`, Self-hosted Comparison Endpoint.
 
-Docker: the image runs uvicorn on port 10000. `render.yaml` deploys it to Render and expects `GOOGLE_API_KEY` to be set there.
+Docker: the image runs uvicorn on `$PORT` (default 10000). The live demo is on **Google Cloud Run**: `./deploy-cloudrun.sh` builds from source with Cloud Build and reads `GOOGLE_API_KEY`/`LANGSMITH_API_KEY` from Secret Manager (it creates them from `.env`). `render.yaml` is the old Render setup.
+
+`GET /` serves `app/static/index.html`, a single self-contained product overview page with an upload demo that calls `/extract-from-file`. `.dockerignore` drops `*.html`, except `app/static/*.html`.
 
 ## Configuration
 

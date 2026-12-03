@@ -1,5 +1,5 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, field_validator
 from starlette.requests import Request
@@ -236,9 +236,13 @@ async def _extract_from_file(file: UploadFile) -> dict:
         return _failure_response(str(e))
 
 
-@app.get("/")
+INDEX_HTML = os.path.join(os.path.dirname(__file__), "static", "index.html")
+
+
+@app.get("/", include_in_schema=False)
 async def read_index():
-    return RedirectResponse(url="/docs")
+    """Product overview page with a small upload demo."""
+    return FileResponse(INDEX_HTML, media_type="text/html")
 
 
 @app.get("/health")
