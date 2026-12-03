@@ -35,6 +35,10 @@ class Settings(BaseModel):
     batch_size: int = Field(default=2, ge=1, le=10)  # pages per extraction call (owner, 2026-12-03)
     ocr_workers: int = Field(default=max(1, (os.cpu_count() or 2) - 1), ge=1)
     money_tol: Decimal = Field(default=Decimal("0.01"), ge=0)
+    # PDF text-layer check (P1, lld.md §7.2). Measured 2026-12-03: real layers (samples 9, 10) score >= 0.99,
+    # sample 7's garbage layer 0.88. Below either limit the page is OCR'd instead.
+    text_layer_min_words: int = Field(default=20, ge=1)
+    text_layer_min_quality: float = Field(default=0.95, ge=0, le=1)
 
     def require_google_api_key(self) -> str:
         if not self.google_api_key:
@@ -52,6 +56,8 @@ ENV_VARS: dict[str, str] = {
     "BATCH_SIZE": "batch_size",
     "OCR_WORKERS": "ocr_workers",
     "MONEY_TOL": "money_tol",
+    "TEXT_LAYER_MIN_WORDS": "text_layer_min_words",
+    "TEXT_LAYER_MIN_QUALITY": "text_layer_min_quality",
 }
 
 

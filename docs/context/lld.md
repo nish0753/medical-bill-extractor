@@ -115,6 +115,7 @@ One settings object, read once at startup from environment variables or `.env` (
 | `OCR_WORKERS` | CPU count − 1 | Pages OCR'd in parallel |
 | `NAME_MATCH_MIN` | 80 | Fuzzy score (0–100) for name grounding (P3) |
 | `MONEY_TOL` | 0.01 | Tolerance for equality checks |
+| `TEXT_LAYER_MIN_WORDS` / `TEXT_LAYER_MIN_QUALITY` | 20 / 0.95 | PDF text-layer check (P1, §7.2) |
 
 ## 3. Data models
 
@@ -279,11 +280,14 @@ stateDiagram-v2
 
 ### 7.2 Page text (`page_text.py`, `ocr.py`)
 
-1. If the PDF page has a text layer, extract its words with positions (pypdf), then run the **quality check (P1)**:
-   - the share of tokens made of normal characters;
-   - the share of number-like tokens that parse as numbers.
+1. If the PDF page has a text layer, extract its words with positions, then run the **quality check (P1)**. **Built in M1.3 (2026-12-03)**, `pipeline/page_text.py`:
+   - **Library:** pdfplumber (word boxes; pypdf has no per-word positions and jumbles reading order on sample 10). A fast pypdfium2 character count runs first, and pages with fewer characters than `TEXT_LAYER_MIN_WORDS` skip pdfplumber (it parses every scan image: 10 s on sample 12, now 0.1 s).
+   - **Hidden text is dropped:** a word is kept only if its box on the rendered page has ink (a pixel with luminance ≤ 160). Sample 9 carries a whole invisible column (~100 words per page) in the same font and colour as the visible text; hidden text must never ground a value. A partly drawn word keeps all its text.
+   - **Quality score** = the lower of (a) the share of words made only of normal characters (letters and digits in any script, combining marks, and `.,:;/-()%&#*+=@₹|[]'’`) and (b) the same share over words containing a digit. This replaces the original "number-like tokens parse as numbers" measure, which failed real layers (sample 10 glues codes to names: `Equipment(999311)`). Measured: samples 9 and 10 ≥ 0.99, sample 7 0.83.
+   - **Passes** with ≥ `TEXT_LAYER_MIN_WORDS` (20) visible words and score ≥ `TEXT_LAYER_MIN_QUALITY` (0.95); otherwise the page is OCR'd. Pages with `/Rotate` also go to OCR (their coordinates would need turning).
+   - Result per page: `ok`, `not_pdf`, `unreadable_layer`, `rotated_page`, `too_few_words` or `low_quality`, with visible and hidden word counts.
 
-   Both must be above their thresholds; otherwise the layer is discarded. Sample 7's garbage layer fails this check; samples 9 and 10 pass.
+   On the samples: 9 and 10 use the layer (every answer-key amount on the right page), 7 is rejected, the other 12 have no usable layer.
 2. Otherwise, run RapidOCR, with pages in parallel across `OCR_WORKERS` processes. Words go into `Word`, and are grouped into `TextLine`s by vertical overlap.
 3. Save `PageText` to `text/{page_hash}.json`.
 
