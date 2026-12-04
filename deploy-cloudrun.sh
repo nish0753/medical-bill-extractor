@@ -1,5 +1,6 @@
-inkling-nvfp4#!/usr/bin/env bash
-# Deploy the API + landing page to Google Cloud Run (free tier: scales to zero, ~1-3s cold start).
+#!/usr/bin/env bash
+# Deploy the API + landing page to Google Cloud Run (scales to zero).
+# 2 vCPU / 4 GiB: OCR runs on the CPU inside the request (/v2/extract); 900 s covers a long scanned bill.
 # Usage: ./deploy-cloudrun.sh            (uses the active gcloud project; reads keys from .env)
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -33,7 +34,7 @@ put_secret bill-extractor-langsmith-api-key LANGSMITH_API_KEY
 gcloud run deploy "$SERVICE" \
   --project "$PROJECT" --region "$REGION" --source . \
   --allow-unauthenticated \
-  --memory 2Gi --cpu 1 --timeout 300 \
+  --memory 4Gi --cpu 2 --cpu-boost --timeout 900 \
   --min-instances 0 --max-instances 2 \
   --set-secrets GOOGLE_API_KEY=bill-extractor-google-api-key:latest,LANGSMITH_API_KEY=bill-extractor-langsmith-api-key:latest \
   --set-env-vars LANGSMITH_TRACING=true,LANGSMITH_ENDPOINT=https://api.smith.langchain.com,LANGSMITH_AGENT_ID=medical-bill-extractor,LANGSMITH_AGENT_ENVIRONMENT=production,LANGSMITH_INCLUDE_IMAGES=false,APP_ENV=cloudrun

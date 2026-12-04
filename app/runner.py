@@ -4,6 +4,7 @@ Synchronous per request in the lean version: the API calls `run_document` inside
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 
@@ -42,8 +43,9 @@ async def run_document(data: bytes, source_file: str, settings: Settings | None 
     settings = settings or get_settings()
     settings.require_google_api_key()
     with tracing.span("run_document", inputs={"source_file": source_file}) as sp:
-        doc = ingest(data, settings)
-        texts = page_texts(doc, settings)
+        # Rendering and OCR are CPU work: off the event loop, so the server stays responsive meanwhile.
+        doc = await asyncio.to_thread(ingest, data, settings)
+        texts = await asyncio.to_thread(page_texts, doc, settings)
         pages = await extract_pages(doc.pages, texts, settings)
         document_id = doc.file_sha256[:16]
         result = build_document(document_id, source_file, pages, texts, settings.money_tol)

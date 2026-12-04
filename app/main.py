@@ -7,6 +7,7 @@ from starlette.requests import Request
 from .extractor import extract_bill_data
 from . import tracing
 from .schemas import FinalResponse
+from .api_v2 import router as v2_router
 import logging
 import requests
 import asyncio
@@ -31,6 +32,8 @@ app = FastAPI(
     description="A Hybrid AI Pipeline for extracting structured data from medical bills.",
     version="1.1.0",
 )
+
+app.include_router(v2_router)
 
 # CORS Middleware
 app.add_middleware(

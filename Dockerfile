@@ -16,6 +16,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy the rest of the application code
 COPY . .
 
+# Download the RapidOCR models (PP-OCRv5 mobile) into the image, so no visitor's request waits for them
+RUN python -c "from app.pipeline.ocr import _engine; _engine()"
+
 # Cloud Run sets $PORT (8080); Render and local docker runs use 10000
 ENV PORT=10000
 EXPOSE 10000
