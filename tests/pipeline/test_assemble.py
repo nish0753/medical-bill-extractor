@@ -98,3 +98,15 @@ def test_two_entries_for_one_image_are_both_kept():
     doc = build_document("d", "f.pdf", out, [text(1, "A 1 10.00 10.00", "B 1 5.00 5.00")], D("0.01"))
     assert doc["page_count"] == 1 and len(doc["pages"]) == 1 and doc["pages"][0]["is_handwritten"]
     assert sum(len(b["lines"]) for b in doc["bills"]) == 2
+
+
+def test_lone_final_subtotal_is_the_total():
+    rows = [item("A", "1", "800.00", "800.00"), item("B", "1", "700.00", "700.00"),
+            total(RowKind.BILL_SUBTOTAL, "Total", "1,500.00")]
+    t = text(1, "A 1 800.00 800.00", "B 1 700.00 700.00", "Total 1,500.00")
+    b = build_document("d", "f.png", [page(1, rows, new=True)], [t], D("0.01"))["bills"][0]
+    assert b["reconciliation"]["status"] == "passed" and not b["is_partial"]
+    rows.append(item("C", "1", "5.00", "5.00"))  # more rows after it: a page subtotal, not the bill's total
+    t = text(1, "A 1 800.00 800.00", "B 1 700.00 700.00", "Total 1,500.00", "C 1 5.00 5.00")
+    b = build_document("d", "f.png", [page(1, rows, new=True)], [t], D("0.01"))["bills"][0]
+    assert b["reconciliation"]["status"] == "not_checkable"

@@ -98,6 +98,13 @@ def _printed(rows: list[_Row]) -> arithmetic.Printed:
             round_off = (round_off or ZERO) + value
         elif kind is RowKind.GRAND_TOTAL:
             grand = value  # the last one: "Total" then "Net Payable"
+    if grand is None and subtotal is not None and tax is None and discount is None and round_off is None:
+        # The model sometimes labels a lone "Total" as a subtotal (clinic receipts). Only when it is the bill's one
+        # subtotal and its last money row does it count as the total; page or section subtotals never do (R7).
+        money_rows = [r for r in rows if r.row.row_kind is not RowKind.SETTLEMENT and _summary_value(r) is not None]
+        n_sub = sum(r.row.row_kind is RowKind.BILL_SUBTOTAL for r in rows)
+        if n_sub == 1 and money_rows and money_rows[-1].row.row_kind is RowKind.BILL_SUBTOTAL:
+            grand = subtotal
     return arithmetic.Printed(subtotal, discount, tax, round_off, grand)
 
 

@@ -66,13 +66,35 @@ class RowValues:
     unparsed: bool  # a cell's text was not one number
 
 
+RUPEES = re.compile(r"^(amount )?(rs\.?|rupees|₹)$")
+PAISE = re.compile(r"^(ps\.?|p\.?|paise)$")
+
+
+def _join_rupees_paise(numbers) -> list[tuple[str, str]]:
+    """Handwritten Indian bills split amounts into a Rs and a Ps column (sample 11). One number again: paise count
+    only as two clear digits; a dash, dot or single scribble in the Ps column means 00."""
+    pairs = [(norm_header(c.header), c.text) for c in numbers]
+    out, i = [], 0
+    while i < len(pairs):
+        header, text = pairs[i]
+        if RUPEES.match(header) and i + 1 < len(pairs) and PAISE.match(pairs[i + 1][0]):
+            rupees = text.strip().rstrip(".")
+            paise = pairs[i + 1][1].strip().lstrip(".")
+            joined = f"{rupees}.{paise}" if re.fullmatch(r"\d{2}", paise) else rupees
+            out.append(("amount", joined))
+            i += 2
+            continue
+        out.append((header, text))
+        i += 1
+    return out
+
+
 def cells_of(numbers) -> list[tuple[str, str, Decimal | None]]:
     """(normalised header, printed text, value) per cell. Cells under non-number headers (dates, batch, expiry,
     codes) are dropped: the model returns them although asked not to. A number with a unit ("1 No") keeps the
     number; a "Rate x Qty" cell becomes two cells."""
     out = []
-    for c in numbers:
-        header, text = norm_header(c.header), c.text
+    for header, text in _join_rupees_paise(numbers):
         if header and header_kind(header) == "skip":
             continue
         value = parse_number(text)

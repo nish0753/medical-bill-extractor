@@ -35,3 +35,10 @@ def test_row_values_and_fallback():
         (D("2"), D("50.00"), D("90.00"), D("100.00"), D("10.00"))
     v = row_values(cells(Qty="1", Total="70.00"), "net")  # no Net cell on this row: last amount-like number
     assert v.amount == D("70.00") and v.amount_header == "total"
+
+
+def test_rupees_and_paise_columns_are_one_amount():
+    v = row_values(cells(Qty="200", Rs="228.", Ps="1"), "amount")
+    assert v.amount == D("228") and v.quantity == D("200")
+    assert row_values(cells(Rs="194", Ps="39"), "amount").amount == D("194.39")
+    assert row_values(cells(Rs="310", Ps="0"), "amount").amount == D("310")

@@ -31,6 +31,8 @@ def parse_number(text: str | None) -> Decimal | None:
     if s.startswith("+"):
         s = s[1:].strip()
     s = _CURRENCY.sub("", s).replace(" ", "")
+    if s.endswith(".") and s[:-1].replace(",", "").isdigit():
+        s = s[:-1]  # "228." (handwritten)
     if not s:
         return None
     if "," in s:

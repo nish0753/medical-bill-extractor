@@ -8,7 +8,7 @@ Update this file after every meaningful implementation change.
 
 ## Current Goal
 
-- M3 (lean) done 2026-12-04, except the injected-error target for three error types (needs deferred checks P3–P5: owner to decide). **Next: M4** (`POST /v2/extract`, product page on the new pipeline, Cloud Run deploy). M1.5 rotation still deferred (sample 3 only).
+- M4 (lean) done and **live** 2026-12-04: the product page runs on `POST /v2/extract`. Next: owner's choice between P3/P5 checks (name on row, serial continuity), M1.5 rotation, and M5 tuning. Injected-error target still unmet for name shift and for dropped/duplicated rows on partial bills (needs P3/P5).
 
 ## Completed
 
@@ -109,6 +109,8 @@ Update this file after every meaningful implementation change.
   | Documents fully correct | 7/10 | 3/5 (10/15 overall, M2: 5/15) |
 
   Injected-error tests (`python -m eval.mutations`, report `eval/reports/2026-12-04_mutations-dev.md`, 6 measurable dev docs): digit change 100%, invented row 100%, role error 96.7% (target 95% met); dropped row 66.7% and duplicated row 66.7% (caught on every complete bill, never on partial bills 9 and 13: needs coverage P4 or serial continuity P5); name shift 0% (needs name grounding P3); column swap not measurable (the key records no Gross amounts outside sample 12). Not measurable: samples 3 and 7 (handwriting OCR misses values), 12 (the key's rate is derived from Gross, so rate × qty ≠ Net), 14 (the bill's own ₹262.69 error, R8).
+- **M4 done (2026-12-04), deployed:** `app/api_v2.py` `POST /v2/extract` (multipart `file` or JSON `{"url"}`, `?view=core|full`, errors `{error: {code, message}}`: 400/413/422/429/502/500; the upload's file name never reaches the pipeline or traces), rendering and OCR run off the event loop, product page switched to it (passed/flagged verdict, confidence, per-bill "adds up to the printed total", roles and flags per line; results stats updated). Dockerfile downloads the RapidOCR models at build; Cloud Run now 2 vCPU / 4 GiB / 900 s timeout / CPU boost (revision `bill-extractor-00004`). The old endpoints are unchanged. `deploy-cloudrun.sh` had stray text before its shebang (committed that way on 2026-11-25); removed.
+  Live smoke tests: synthetic pharmacy invoice passed in 35 s with a cold start (7 lines); clinic receipt 9 s; handwritten pharmacy bill 43 s, flagged (OCR can't confirm one handwritten amount; the values are right). Found live and fixed: Rs/Ps split amount columns on handwritten bills (sample 11 total read as 0.50), a lone "Total" labelled as subtotal (clinic receipt), a confidence reason printed as "None". Re-scored from cache (`lean-m4`): dev 99.2% recall / 100% roles / 100% trusted precision; test 99.4% recall, 100% amounts; 11/15 documents fully correct.
 - Tracing on Render (2026-11-21): no traces arrived because Render never had the LangSmith variables (`.env` is not in the image; `render.yaml` only set `GOOGLE_API_KEY`), and the old "tracing on" log line was lost because `tracing.setup()` runs before logging is configured. Fixed: `tracing.status()` is logged by `app/main.py` at startup with the reason when off; `render.yaml` lists the LangSmith variables (key `sync: false`, environment `production`, images off).
 - Runner notes: `eval/backends.py` swaps only the model call (OpenAI-compatible API); images are re-saved as RGB because SGLang's Qwen processor rejects grayscale.
 
@@ -132,7 +134,7 @@ Lean milestones (owner, 2026-12-03). Deferred work is listed after them.
 | M1 | Ingest, page text with positions (stages 1–2) | Every sample page has words with positions from the right source; sample 3 upright |
 | M2 ✅ 2026-12-04 | Extraction in 2-page batches, grounding, arithmetic (stages 4–6) | Contract output for all 15 samples; `run_eval --format contract` line recall ≥ the Gemini r7 run (dev 92.3%, pages counted); ungrounded rate measured |
 | M3 ✅ 2026-12-04 (injected-error target partly met) | Roles, confidence and status, output views (stages 7, 10, 11); injected-error tests (§11.4) | Samples 4, 10, 13 and 14 get the right roles; every `passed` dev document fully correct; flag recall measured |
-| M4 | Synchronous API for the new pipeline (`POST /v2/extract`), product page switched to it, Cloud Run deploy | New pipeline live behind the demo; old endpoints kept until then |
+| M4 ✅ 2026-12-04 | Synchronous API for the new pipeline (`POST /v2/extract`), product page switched to it, Cloud Run deploy | New pipeline live behind the demo; old endpoints kept until then |
 | M5 | Tune to targets | Targets in `project-overview.md` met on the test split |
 
 Deferred (after the lean version works; each needs the owner's go-ahead):
