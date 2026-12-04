@@ -275,7 +275,7 @@
 
     <div class="try">
       <div class="samples" aria-labelledby="samples-title">
-        <div class="samples-head"><span id="samples-title"><b>No bill handy?</b> Try one of our sample bills. They are made up, so they are safe to share.</span></div>
+        <div class="samples-head"><span id="samples-title"><b>No bill handy?</b> Click a sample bill to run it. The printed ones are made up; the handwritten ones are real-world style samples from the hackathon dataset.</span></div>
         <div class="samples-grid">
           <button type="button" class="sample" data-src="/samples/hospital-bill.pdf" data-name="sample-hospital-bill.pdf" aria-pressed="false">
             <img src="/samples/hospital-bill.thumb.png" alt="" loading="lazy">
@@ -288,6 +288,18 @@
           <button type="button" class="sample" data-src="/samples/clinic-receipt.png" data-name="sample-clinic-receipt.png" aria-pressed="false">
             <img src="/samples/clinic-receipt.thumb.png" alt="" loading="lazy">
             <span><b>Clinic receipt</b><small>Image · 4 services · amounts only</small></span>
+          </button>
+          <button type="button" class="sample" data-src="/samples/handwritten-pharmacy.pdf" data-name="sample-handwritten-pharmacy.pdf" aria-pressed="false">
+            <img src="/samples/handwritten-pharmacy.thumb.png" alt="" loading="lazy">
+            <span><b>Handwritten pharmacy bill</b><small>Phone photo · 3 medicines · Rs and paise columns</small></span>
+          </button>
+          <button type="button" class="sample" data-src="/samples/handwritten-two-bills.pdf" data-name="sample-handwritten-two-bills.pdf" aria-pressed="false">
+            <img src="/samples/handwritten-two-bills.thumb.png" alt="" loading="lazy">
+            <span><b>Two handwritten bills</b><small>Two cash bills on one page · GST discount</small></span>
+          </button>
+          <button type="button" class="sample" data-src="/samples/handwritten-sideways.pdf" data-name="sample-handwritten-sideways.pdf" aria-pressed="false">
+            <img src="/samples/handwritten-sideways.thumb.png" alt="" loading="lazy">
+            <span><b>Sideways handwritten bill</b><small>Photographed rotated · the hardest one</small></span>
           </button>
         </div>
       </div>
@@ -339,6 +351,7 @@
 
   const fmt = (n) => Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const fmtQty = (n) => Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 3 });
+  const orDash = (n, f) => (n === null || n === undefined || Number(n) === 0 ? "—" : f(n)); // not printed on the bill
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   function choose(f) {
@@ -404,8 +417,8 @@
     const html = pages.map((p) => {
       const rows = p.bill_items.map((it) => {
         sum += Number(it.item_amount) || 0;
-        return "<tr><td>" + esc(it.item_name) + '</td><td class="num">' + fmtQty(it.item_quantity) +
-          '</td><td class="num">' + fmt(it.item_rate) + '</td><td class="num">' + fmt(it.item_amount) + "</td></tr>";
+        return "<tr><td>" + esc(it.item_name) + '</td><td class="num">' + orDash(it.item_quantity, fmtQty) +
+          '</td><td class="num">' + orDash(it.item_rate, fmt) + '</td><td class="num">' + fmt(it.item_amount) + "</td></tr>";
       }).join("");
       return '<div class="page-label">Page ' + esc(p.page_no) + " · " + esc(p.page_type) + " · " + p.bill_items.length + " items</div>" +
         (rows ? '<table><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead><tbody>' + rows + "</tbody></table>" : "");
