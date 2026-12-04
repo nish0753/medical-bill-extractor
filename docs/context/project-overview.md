@@ -81,7 +81,9 @@ Each rule comes from a real case in `../TRAINING_SAMPLES/`.
 
 - Every amount, rate and quantity must match a token in that page's text (PDF text or OCR) after normalisation (commas, ₹, spacing).
   - A near match (one character off, in a known OCR confusion pair such as 1/7, 0/8 or 5/6) counts as `weakly_grounded`.
+  - OCR on handwritten bills can run the Rs and Ps columns, or a neighbouring cell, into one number ("1100" for Rs 110 | Ps 0). A value of three or more digits that starts such a number (followed only by paise zeros) or ends it also counts as `weakly_grounded`.
   - No match at all is `ungrounded_value`.
+  - **Confirmed by the total (owner, 2026-12-04).** When a bill reconciles exactly with a printed total that is itself found on the page, and exactly one line in the reconciled sum has an amount not found on the page (its quantity and rate, if any, were found), that amount is flagged `confirmed_by_total` instead: confidence 0.7, not flagged, and excluded from the 0.95 reconciled floor. Two or more unfound amounts stay `ungrounded_value`.
 - Row check: rate × quantity = amount (± 0.01), applying any discount or Net rule the bill prints.
 - Section and bill reconciliation as defined in R4.
 - A document is `passed` only when every bill reconciles (or is legitimately `not_checkable`) and no value is ungrounded.

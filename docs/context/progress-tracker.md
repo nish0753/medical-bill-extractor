@@ -22,6 +22,8 @@ Update this file after every meaningful implementation change.
   - Scorer: `eval/` (adapters, matcher, metrics, run_eval, run_baseline, splits.yaml) and `tests/eval/test_scorer.py`. The key scores 100% against itself; the v1 key scored as old-pipeline output misses exactly the 193 summary/breakdown lines v1 dropped.
   - Project virtualenv `.venv` (Python 3.10). `.gitignore` excludes `eval/outputs/` and `eval/reports/`; `.dockerignore` excludes `.venv/` and `eval/`.
 
+- Handwritten-bill fixes (2026-12-04, after the live "Two handwritten bills" sample was flagged): Rs/Ps-glued OCR numbers ground as `weakly_grounded`; `confirmed_by_total` (one unfound amount in a bill that reconciles with a total found on the page); the page's bill label now goes to the bill open at the top of the page, not to a second bill starting mid-page. Re-scored from cache (`lean-m4b`): same scores as `lean-m4` (recall 99.2% / 99.4%, trusted precision 100%), same document statuses, injected-error results unchanged (digit change still 100%). 253 offline tests pass.
+
 ## In Progress
 
 - Product page + Cloud Run (2026-11-25): `GET /` serves `app/static/index.html` (overview, how it works, results, upload demo), replacing the redirect to `/docs`. Deployed to Cloud Run `bill-extractor` (`asia-south1`) with `deploy-cloudrun.sh`; keys in Secret Manager; live smoke test on a synthetic bill returned all 4 lines in ~6 s via Gemini. Render is no longer the demo (service not yet deleted). Not committed yet.
@@ -217,6 +219,8 @@ Deferred (after the lean version works; each needs the owner's go-ahead):
 - **The answer key is rebuilt from the transcriptions, not from the v1 JSON (2026-11-20).** Why: v1 had flattened bills, sections and parent/child links away. The migration checks v2 against v1's totals, so nothing was lost.
 - **LangSmith for observability, after M4 (2026-11-20).** Why: owner's choice; it's hosted, so no local Docker is needed. Isolated behind one tracing interface in `core/` (built in M1), off by default, failing open, with patient data masked.
 - **Code does all maths, roles and confidence.** Why: the model's own totals can't be trusted, while arithmetic checks caught every error during the manual extraction.
+
+- **Confirmed by the total (2026-12-04, owner).** One amount OCR could not find is accepted at confidence 0.7 when the bill reconciles exactly with a printed total that is on the page. Why: on handwritten bills OCR misreads single cells, and the exact total leaves only one possible value for that cell. Two or more unfound amounts stay flagged, because the total can't tell which is wrong.
 
 ## Session Notes
 

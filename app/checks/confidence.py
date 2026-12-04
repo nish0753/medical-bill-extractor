@@ -12,6 +12,7 @@ LINE_CAPS = [
     ("unparsed_number", 0.5, "a printed number could not be read as a number"),
     ("row_math_mismatch", 0.5, "rate × quantity does not equal the amount"),
     ("children_mismatch", 0.6, "the rows beneath a line do not add up to it"),
+    ("confirmed_by_total", 0.7, "an amount OCR could not read, confirmed only by the bill's printed total"),
     ("weakly_grounded", 0.7, "a value matched the page only up to a common OCR confusion"),
     ("handwritten", 0.7, "handwritten line"),
 ]
@@ -27,7 +28,8 @@ def _line_confidence(line: dict, handwritten: bool, reconciled: bool) -> tuple[f
     for flag, cap, words in LINE_CAPS:
         if flag in flags and cap < value:
             value, reason = cap, words
-    if reconciled and "ungrounded_value" not in flags and value < RECONCILED_FLOOR:
+    # The total cannot vouch twice for an amount it was the only evidence for.
+    if reconciled and not flags & {"ungrounded_value", "confirmed_by_total"} and value < RECONCILED_FLOOR:
         # The printed total confirms the line's amount.
         value, reason = RECONCILED_FLOOR, f"{reason}, but the bill's printed total confirms the amounts"
     return value, reason
