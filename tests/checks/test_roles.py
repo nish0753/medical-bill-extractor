@@ -96,3 +96,10 @@ def test_confidence_and_status_agree():
     d = score({"bills": [mismatch], "pages": [], "status_reasons": []})
     assert d["status"] == "flagged" and d["confidence"] < 0.7
     assert score({"bills": [], "pages": [], "status_reasons": []})["status"] == "failed"
+
+
+def test_reconciled_floor_keeps_a_readable_reason():
+    b = bill([line(1, 100.0, rate=100.0)], total=100.0, status="passed")
+    d = score({"bills": [b], "pages": [{"page_no": 1, "is_handwritten": True}], "status_reasons": []})
+    assert d["confidence"] == 0.95 and "None" not in d["confidence_reason"]
+    assert "printed total confirms" in d["confidence_reason"]

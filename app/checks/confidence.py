@@ -28,7 +28,8 @@ def _line_confidence(line: dict, handwritten: bool, reconciled: bool) -> tuple[f
         if flag in flags and cap < value:
             value, reason = cap, words
     if reconciled and "ungrounded_value" not in flags and value < RECONCILED_FLOOR:
-        value, reason = RECONCILED_FLOOR, None  # the printed total confirms the line's amount
+        # The printed total confirms the line's amount.
+        value, reason = RECONCILED_FLOOR, f"{reason}, but the bill's printed total confirms the amounts"
     return value, reason
 
 
