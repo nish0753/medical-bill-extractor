@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medical Bill Extractor: hospital bills to structured data</title>
+<meta name="description" content="Upload a hospital bill (PDF or image) and get every line item back as structured data: item, quantity, rate and amount, page by page.">
+<style>
+  :root {
+    --bg: #ffffff;
+    --bg-soft: #f6f8f9;
+    --ink: #0f1f24;
+    --ink-2: #4a5b61;
+    --ink-3: #7b8a8f;
+    --line: #e3e8ea;
+    --accent: #0e7c6b;
+    --accent-ink: #ffffff;
+    --accent-soft: #e6f3f0;
+    --danger: #b42318;
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  /* Nav */
+  nav { border-bottom: 1px solid var(--line); position: sticky; top: 0; background: rgba(255,255,255,.92); backdrop-filter: blur(8px); z-index: 10; }
+  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; text-decoration: none; letter-spacing: -.01em; }
+  .brand-mark { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; }
+  .nav-links { display: flex; gap: 28px; font-size: 14px; color: var(--ink-2); }
+  .nav-links a { text-decoration: none; }
+  .nav-links a:hover { color: var(--ink); }
+
+  /* Buttons */
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 10px; font-size: 15px; font-weight: 550; text-decoration: none; border: 1px solid transparent; cursor: pointer; transition: background .15s, border-color .15s; }
+  .btn-primary { background: var(--accent); color: var(--accent-ink); }
+  .btn-primary:hover { background: #0b6a5b; }
+  .btn-ghost { border-color: var(--line); color: var(--ink); background: #fff; }
+  .btn-ghost:hover { border-color: #c8d1d4; }
+  .btn[disabled] { opacity: .55; cursor: not-allowed; }
+
+  /* Hero */
+  .hero { padding: 88px 0 72px; }
+  .hero .wrap { display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; }
+  .eyebrow { display: inline-block; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-soft); padding: 4px 10px; border-radius: 999px; margin-bottom: 20px; }
+  h1 { font-size: 48px; line-height: 1.1; letter-spacing: -.025em; margin: 0 0 20px; font-weight: 700; }
+  .lede { font-size: 18px; color: var(--ink-2); margin: 0 0 32px; max-width: 34em; }
+  .cta { display: flex; gap: 12px; flex-wrap: wrap; }
+
+  /* Before/after illustration */
+  .demo { display: grid; gap: 14px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 1px 2px rgba(15,31,36,.04), 0 8px 24px rgba(15,31,36,.05); }
+  .bill { padding: 18px 20px; font-family: var(--mono); font-size: 12px; color: var(--ink-2); transform: rotate(-1.2deg); }
+  .bill-head { display: flex; justify-content: space-between; border-bottom: 1px dashed var(--line); padding-bottom: 8px; margin-bottom: 8px; color: var(--ink); font-weight: 600; }
+  .bill-row { display: flex; justify-content: space-between; padding: 2px 0; }
+  .arrow { text-align: center; color: var(--ink-3); font-size: 13px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .out { padding: 0; overflow: hidden; }
+  .out-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+  .pill { font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); padding: 2px 8px; border-radius: 999px; }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-weight: 550; color: var(--ink-3); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding: 10px 16px; background: var(--bg-soft); }
+  td { padding: 10px 16px; border-top: 1px solid var(--line); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* Sections */
+  section { padding: 80px 0; }
+  section.soft { background: var(--bg-soft); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  h2 { font-size: 32px; letter-spacing: -.02em; margin: 0 0 12px; line-height: 1.2; }
+  .sub { color: var(--ink-2); margin: 0 0 40px; max-width: 40em; }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .step { padding: 24px; }
+  .step-n { width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; display: grid; place-items: center; font-size: 14px; margin-bottom: 16px; }
+  .step h3, .feat h3 { margin: 0 0 6px; font-size: 17px; }
+  .step p, .feat p { margin: 0; color: var(--ink-2); font-size: 15px; }
+
+  .feats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px 48px; }
+  .feat { display: grid; grid-template-columns: 36px 1fr; gap: 14px; }
+  .feat-icon { width: 36px; height: 36px; border-radius: 9px; background: var(--accent-soft); display: grid; place-items: center; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+  .stat { padding: 24px; }
+  .stat b { display: block; font-size: 34px; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--ink-2); font-size: 14px; }
+  .fine { color: var(--ink-3); font-size: 13px; margin-top: 16px; }
+
+  /* Try it */
+  .try { display: grid; grid-template-columns: 1fr; gap: 20px; }
+  .drop { border: 1.5px dashed #c3ced1; border-radius: var(--radius); background: #fff; padding: 40px 24px; text-align: center; cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop strong { display: block; font-size: 16px; margin: 10px 0 4px; }
+  .drop small { color: var(--ink-3); }
+  .file-name { font-family: var(--mono); font-size: 13px; color: var(--ink); }
+  .try-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .note { font-size: 13px; color: var(--ink-3); }
+  .status { font-size: 14px; color: var(--ink-2); display: flex; align-items: center; gap: 10px; }
+  .status.err { color: var(--danger); }
+  .spinner { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .summary { display: flex; gap: 32px; padding: 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .summary div span { display: block; font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+  .summary div b { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .page-label { padding: 10px 16px; font-size: 13px; font-weight: 600; background: var(--bg-soft); border-top: 1px solid var(--line); color: var(--ink-2); }
+  details { border-top: 1px solid var(--line); }
+  summary { padding: 12px 16px; cursor: pointer; font-size: 14px; color: var(--ink-2); }
+  pre { margin: 0; padding: 16px; background: #0f1f24; color: #d7e3e6; font: 12.5px/1.55 var(--mono); overflow: auto; max-height: 360px; }
+
+  footer { border-top: 1px solid var(--line); padding: 28px 0; color: var(--ink-3); font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  footer a { text-decoration: none; }
+  footer a:hover { color: var(--ink); }
+
+  [hidden] { display: none !important; }
+
+  @media (max-width: 860px) {
+    .hero { padding: 56px 0 48px; }
+    .hero .wrap { grid-template-columns: 1fr; gap: 40px; }
+    h1 { font-size: 36px; }
+    .steps, .feats { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .nav-links a:not(.keep) { display: none; }
+    section { padding: 56px 0; }
+  }
+  .samples { margin-bottom: 18px; }
+  .samples-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; font-size: 14px; color: var(--ink-2); }
+  .samples-head b { color: var(--ink); font-weight: 600; }
+  .samples-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .sample { display: flex; gap: 12px; align-items: center; text-align: left; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; font: inherit; color: inherit; transition: border-color .15s, box-shadow .15s; }
+  .sample:hover, .sample:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
+  .sample[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .sample img { width: 56px; height: 72px; object-fit: cover; object-position: top; border-radius: 6px; border: 1px solid var(--line); flex: none; background: #fff; }
+  .sample b { display: block; font-size: 14px; font-weight: 600; }
+  .sample small { display: block; font-size: 12px; color: var(--ink-2); line-height: 1.35; margin-top: 2px; }
+  .sample a { font-size: 12px; color: var(--accent); }
+  .samples-or { text-align: center; font-size: 13px; color: var(--ink-2); margin: 14px 0 12px; }
+  @media (max-width: 720px) { .samples-grid { grid-template-columns: 1fr; } }
+  .verdict { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .verdict b.badge { flex: none; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; text-transform: uppercase; letter-spacing: .04em; }
+  .badge.passed { color: #05603a; background: #dcfae6; }
+  .badge.flagged { color: #93370d; background: #fef0c7; }
+  .badge.failed { color: var(--danger); background: #fee4e2; }
+  .verdict ul { margin: 4px 0 0 18px; padding: 0; color: var(--ink-2); }
+  .bill-label { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .rec { font-weight: 500; }
+  .rec.ok { color: #067647; } .rec.bad { color: #b54708; } .rec.na { color: var(--ink-3); }
+  .role { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+  .role.billable { color: var(--accent); background: var(--accent-soft); }
+  .role.summary, .role.breakdown { color: var(--ink-2); background: var(--bg-soft); border: 1px solid var(--line); }
+  tr.breakdown td, tr.summary td { color: var(--ink-3); }
+  tr.breakdown td:first-child { padding-left: 34px; }
+  .flag { display: block; font-size: 11px; color: #b54708; margin-top: 2px; }
+  .quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; font-size: 14px; color: var(--ink-2); }
+  .chip { font: inherit; font-size: 13px; font-weight: 550; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
+  .chip:hover, .chip:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
+  .quick a { font-size: 13px; color: var(--accent); }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
+      </span>
+      Medical Bill Extractor
+    </a>
+    <div class="nav-links">
+      <a href="#how">How it works</a>
+      <a href="#results">Results</a>
+      <a href="/docs">API</a>
+      <a class="keep" href="#try">Try it</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <span class="eyebrow">AI document extraction</span>
+      <h1>Turn hospital bills into clean, structured data.</h1>
+      <p class="lede">Upload a medical bill as a PDF or photo. You get back every line item (name, quantity, rate and amount), checked against the bill's own totals, with a clear <b>passed</b> or <b>flagged</b> verdict, so you know when to trust it.</p>
+      <div class="cta">
+        <a class="btn btn-primary" href="#try">Try it with a bill</a>
+        <a class="btn btn-ghost" href="/docs">View the API</a>
+      </div>
+      <div class="quick">
+        <span>No bill handy? Run a sample:</span>
+        <button type="button" class="chip" data-sample="/samples/hospital-bill.pdf">Hospital bill</button>
+        <button type="button" class="chip" data-sample="/samples/pharmacy-invoice.jpg">Pharmacy invoice</button>
+        <button type="button" class="chip" data-sample="/samples/handwritten-pharmacy.pdf">Handwritten bill</button>
+        <a href="#try">all 6 samples</a>
+      </div>
+    </div>
+
+    <div class="demo" aria-label="Example: a bill becomes a table of line items">
+      <div class="card bill" aria-hidden="true">
+        <div class="bill-head"><span>CITY HOSPITAL · IN-PATIENT BILL</span><span>Pg 1</span></div>
+        <div class="bill-row"><span>CBC (Complete Blood Count)</span><span>1 × 240.00</span></div>
+        <div class="bill-row"><span>Inj. Ceftriaxone 1g</span><span>3 × 85.50</span></div>
+        <div class="bill-row"><span>Room Rent: General Ward</span><span>2 × 1,500.00</span></div>
+        <div class="bill-row"><span>Consultation: Dr. Visit</span><span>2 × 600.00</span></div>
+      </div>
+      <div class="arrow">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+        extracted in seconds
+      </div>
+      <div class="card out">
+        <div class="out-head"><span>Page 1 · Bill Detail</span><span class="pill">4 items</span></div>
+        <table>
+          <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
+          <tbody>
+            <tr><td>CBC (Complete Blood Count)</td><td class="num">1</td><td class="num">240.00</td><td class="num">240.00</td></tr>
+            <tr><td>Inj. Ceftriaxone 1g</td><td class="num">3</td><td class="num">85.50</td><td class="num">256.50</td></tr>
+            <tr><td>Room Rent: General Ward</td><td class="num">2</td><td class="num">1,500.00</td><td class="num">3,000.00</td></tr>
+            <tr><td>Consultation: Dr. Visit</td><td class="num">2</td><td class="num">600.00</td><td class="num">1,200.00</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section class="soft" id="how">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <p class="sub">Three steps, no templates. The system reads each bill the way a person would, whatever the hospital's layout.</p>
+    <div class="steps">
+      <div class="card step">
+        <div class="step-n">1</div>
+        <h3>Upload a bill</h3>
+        <p>Send a PDF, scan or phone photo, up to 20 MB. Multi-page bills are fine.</p>
+      </div>
+      <div class="card step">
+        <div class="step-n">2</div>
+        <h3>AI reads, code checks</h3>
+        <p>A vision model (Google Gemini) copies every row exactly as printed. Plain code then checks each number is really on the page and that rows, sections and totals add up.</p>
+      </div>
+      <div class="card step">
+        <div class="step-n">3</div>
+        <h3>Get checked line items</h3>
+        <p>Every line comes back with its page and a role, so no rupee is counted twice, plus a confidence score and the reason for any flag.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Built for real-world bills</h2>
+    <p class="sub">Hospital bills are messy. They have long pharmacy lists, summary pages, handwriting and odd column layouts. The extractor is tuned on exactly that.</p>
+    <div class="feats">
+      <div class="feat">
+        <div class="feat-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0e7c6b" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></div>
+        <div><h3>Every line item, not just the total</h3><p>Medicines, tests, room charges and procedures, each with quantity, rate and amount.</p></div>
+      </div>
+      <div class="feat">
+        <div class="feat-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0e7c6b" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg></div>
+        <div><h3>Counted once</h3><p>Summary pages and their detailed breakdowns are told apart, so totals are never double-counted.</p></div>
+      </div>
+      <div class="feat">
+        <div class="feat-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0e7c6b" stroke-width="2" stroke-linecap="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></div>
+        <div><h3>PDFs, scans and photos</h3><p>Works on digital PDFs, scanned pages and phone pictures, including handwritten bills.</p></div>
+      </div>
+      <div class="feat">
+        <div class="feat-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0e7c6b" stroke-width="2" stroke-linecap="round"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg></div>
+        <div><h3>A simple API</h3><p>One HTTP call with a file or a URL. Plugs into claims, reimbursement or expense workflows.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="soft" id="results">
+  <div class="wrap">
+    <h2>Measured, not guessed</h2>
+    <p class="sub">The live pipeline, run on 15 real-world hospital and pharmacy bills (50 pages, 1,069 line items) and compared line by line with a hand-checked answer key.</p>
+    <div class="stats">
+      <div class="card stat"><b>99.2%</b><span>of line items found (1,061 of 1,069)</span></div>
+      <div class="card stat"><b>99.7%</b><span>of amounts exactly right</span></div>
+      <div class="card stat"><b>7 of 7</b><span>bills marked <i>passed</i> were fully correct</span></div>
+      <div class="card stat"><b>4 of 4</b><span>bills with any error were flagged for review</span></div>
+    </div>
+    <p class="fine">Measured 4 December 2026 with Gemini 2.5 Flash and RapidOCR, all 15 bills. 11 of the 15 came out fully correct; the other 4 were all flagged. Originally built for the Bajaj Finserv Datathon.</p>
+  </div>
+</section>
+
+<section id="try">
+  <div class="wrap">
+    <h2>Try it</h2>
+    <p class="sub">Pick a sample bill or upload your own and see the extracted line items. If you upload, please use a redacted bill, not one with real patient details.</p>
+
+    <div class="try">
+      <div class="samples" aria-labelledby="samples-title">
+        <div class="samples-head"><span id="samples-title"><b>No bill handy?</b> Click a sample bill to run it. The printed ones are made up; the handwritten ones are real-world style samples from the hackathon dataset.</span></div>
+        <div class="samples-grid">
+          <button type="button" class="sample" data-src="/samples/hospital-bill.pdf" data-name="sample-hospital-bill.pdf" aria-pressed="false">
+            <img src="/samples/hospital-bill.thumb.png" alt="" loading="lazy">
+            <span><b>Hospital bill</b><small>2-page PDF · 16 items in 5 sections · discount and advance</small></span>
+          </button>
+          <button type="button" class="sample" data-src="/samples/pharmacy-invoice.jpg" data-name="sample-pharmacy-invoice.jpg" aria-pressed="false">
+            <img src="/samples/pharmacy-invoice.thumb.png" alt="" loading="lazy">
+            <span><b>Pharmacy invoice</b><small>Scanned photo · 7 medicines · GST and round-off</small></span>
+          </button>
+          <button type="button" class="sample" data-src="/samples/clinic-receipt.png" data-name="sample-clinic-receipt.png" aria-pressed="false">
+            <img src="/samples/clinic-receipt.thumb.png" alt="" loading="lazy">
+            <span><b>Clinic receipt</b><small>Image · 4 services · amounts only</small></span>
+          </button>
+          <button type="button" class="sample" data-src="/samples/handwritten-pharmacy.pdf" data-name="sample-handwritten-pharmacy.pdf" aria-pressed="false">
+            <img src="/samples/handwritten-pharmacy.thumb.png" alt="" loading="lazy">
+            <span><b>Handwritten pharmacy bill</b><small>Phone photo · 3 medicines · Rs and paise columns</small></span>
+          </button>
+          <button type="button" class="sample" data-src="/samples/handwritten-two-bills.pdf" data-name="sample-handwritten-two-bills.pdf" aria-pressed="false">
+            <img src="/samples/handwritten-two-bills.thumb.png" alt="" loading="lazy">
+            <span><b>Two handwritten bills</b><small>Two cash bills on one page · GST discount</small></span>
+          </button>
+          <button type="button" class="sample" data-src="/samples/handwritten-sideways.pdf" data-name="sample-handwritten-sideways.pdf" aria-pressed="false">
+            <img src="/samples/handwritten-sideways.thumb.png" alt="" loading="lazy">
+            <span><b>Sideways handwritten bill</b><small>Photographed rotated · the hardest one</small></span>
+          </button>
+        </div>
+      </div>
+      <div class="samples-or">or upload your own</div>
+
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" hidden>
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#0e7c6b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
+        <strong id="drop-title">Drop a bill here or click to choose</strong>
+        <small>PDF, PNG or JPEG · up to 20 MB</small>
+      </label>
+
+      <div class="try-actions">
+        <button class="btn btn-primary" id="go" disabled>Extract line items</button>
+        <span class="note">Runs on a free-tier AI model and CPU OCR, so a scanned bill takes about 20 seconds a page.</span>
+      </div>
+
+      <div class="status" id="status" hidden></div>
+
+      <div class="card out" id="result" hidden>
+        <div class="verdict" id="r-verdict"></div>
+        <div class="summary">
+          <div><span>Line items</span><b id="r-count">0</b></div>
+          <div><span>Pages</span><b id="r-pages">0</b></div>
+          <div><span>Billable total</span><b id="r-sum">0</b></div>
+          <div><span>Confidence</span><b id="r-conf">–</b></div>
+        </div>
+        <div id="r-pages-list"></div>
+        <details>
+          <summary>View raw JSON</summary>
+          <pre id="r-json"></pre>
+        </details>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Medical Bill Extractor · FastAPI + Google Gemini</span>
+    <span><a href="/docs">API docs</a> &nbsp;·&nbsp; <a href="https://github.com/nish0753/medical-bill-extractor">GitHub</a></span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const input = $("file"), drop = $("drop"), go = $("go"), status = $("status"), result = $("result");
+  const MAX = 20 * 1024 * 1024;
+  let file = null;
+
+  const fmt = (n) => Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtQty = (n) => Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 3 });
+  const orDash = (n, f) => (n === null || n === undefined || Number(n) === 0 ? "—" : f(n)); // not printed on the bill
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function choose(f) {
+    if (!f) return;
+    if (f.size > MAX) { setStatus("That file is larger than 20 MB.", true); return; }
+    file = f;
+    $("drop-title").innerHTML = '<span class="file-name">' + esc(f.name) + "</span>";
+    go.disabled = false;
+    status.hidden = true;
+  }
+
+  function setStatus(msg, isErr, spin) {
+    status.hidden = false;
+    status.className = "status" + (isErr ? " err" : "");
+    status.innerHTML = (spin ? '<span class="spinner"></span>' : "") + esc(msg);
+  }
+
+  const sampleButtons = document.querySelectorAll(".sample");
+  sampleButtons.forEach((btn) => btn.addEventListener("click", async () => {
+    if (go.disabled && file) return; // an extraction is already running
+    sampleButtons.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+    setStatus("Loading the sample bill…", false, true);
+    try {
+      const res = await fetch(btn.dataset.src);
+      if (!res.ok) throw new Error("The sample could not be loaded (" + res.status + ").");
+      const blob = await res.blob();
+      choose(new File([blob], btn.dataset.name, { type: blob.type }));
+      go.click(); // start right away: one click from sample to result
+    } catch (err) {
+      setStatus(err.message, true);
+    }
+  }));
+
+  document.querySelectorAll(".chip[data-sample]").forEach((chip) => chip.addEventListener("click", () => {
+    const card = document.querySelector('.sample[data-src="' + chip.dataset.sample + '"]');
+    document.getElementById("try").scrollIntoView({ behavior: "smooth", block: "start" });
+    if (card) card.click();
+  }));
+
+  input.addEventListener("change", () => { sampleButtons.forEach((b) => b.setAttribute("aria-pressed", "false")); choose(input.files[0]); });
+  ["dragenter", "dragover"].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", (ev) => choose(ev.dataTransfer.files[0]));
+
+  go.addEventListener("click", async () => {
+    if (!file) return;
+    go.disabled = true;
+    result.hidden = true;
+    setStatus("Reading your bill. This usually takes under a minute…", false, true);
+    const body = new FormData();
+    body.append("file", file);
+    try {
+      const res = await fetch("/v2/extract?view=core", { method: "POST", body });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json) throw new Error((json && json.error && json.error.message) || "The server returned " + res.status + ".");
+      render(json);
+      status.hidden = true;
+    } catch (err) {
+      setStatus("Couldn't extract this bill: " + err.message, true);
+    } finally {
+      go.disabled = false;
+    }
+  });
+
+  const FLAG_TEXT = {
+    ungrounded_value: "value not found on the page", weakly_grounded: "matched the page only approximately",
+    row_math_mismatch: "rate × qty ≠ amount", children_mismatch: "breakdown rows don't add up",
+    unparsed_number: "number could not be read", negative_return: "return / refund",
+  };
+  const ROLE_TEXT = { billable: "Billable", summary: "Summary", breakdown: "Breakdown" };
+
+  function recText(bill) {
+    const r = bill.reconciliation || {};
+    const total = bill.printed && bill.printed.grand_total;
+    if (r.status === "passed") return '<span class="rec ok">✓ adds up to the printed total ' + fmt(total) + "</span>";
+    if (r.status === "mismatch") return '<span class="rec bad">✗ differs from the printed total ' + fmt(total) + " by " + fmt(r.difference) + "</span>";
+    return '<span class="rec na">no printed total to check (partial bill)</span>';
+  }
+
+  function render(doc) {
+    const bills = doc.bills || [];
+    let lines = 0, billable = 0;
+    const html = bills.map((b, i) => {
+      const rows = b.lines.map((ln) => {
+        lines += 1;
+        if (ln.role === "billable") billable += Number(ln.item_amount) || 0;
+        const flags = (ln.flags || []).filter((f) => FLAG_TEXT[f]).map((f) => '<span class="flag">⚠ ' + esc(FLAG_TEXT[f]) + "</span>").join("");
+        return '<tr class="' + esc(ln.role) + '"><td>' + esc(ln.item_name) + flags + '</td><td class="num">' + orDash(ln.item_quantity, fmtQty) +
+          '</td><td class="num">' + orDash(ln.item_rate, fmt) + '</td><td class="num">' + fmt(ln.item_amount) +
+          '</td><td><span class="role ' + esc(ln.role) + '">' + esc(ROLE_TEXT[ln.role] || ln.role) + "</span></td></tr>";
+      }).join("");
+      const pages = b.page_nos.length > 1 ? "pages " + b.page_nos[0] + "–" + b.page_nos[b.page_nos.length - 1] : "page " + b.page_nos[0];
+      return '<div class="page-label bill-label"><span>Bill ' + (i + 1) + (b.label ? " · " + esc(b.label) : "") + " · " + pages + " · " + b.lines.length + " lines</span>" + recText(b) + "</div>" +
+        '<table><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th><th>Role</th></tr></thead><tbody>' + rows + "</tbody></table>";
+    }).join("");
+    const reasons = (doc.status_reasons || []).map((r) => "<li>" + esc(r) + "</li>").join("");
+    const words = { passed: "Every check passed.", flagged: "Please review: some checks did not pass.", failed: "No line items could be read." };
+    $("r-verdict").innerHTML = '<b class="badge ' + esc(doc.status) + '">' + esc(doc.status) + "</b><div>" + esc(words[doc.status] || "") +
+      (doc.status === "passed" && doc.confidence_reason && doc.confidence_reason !== "every check passed" ? " " + esc(doc.confidence_reason) : "") + (reasons ? "<ul>" + reasons + "</ul>" : "") + "</div>";
+    $("r-count").textContent = lines;
+    $("r-pages").textContent = doc.page_count;
+    $("r-sum").textContent = fmt(billable);
+    $("r-conf").textContent = doc.confidence === null || doc.confidence === undefined ? "–" : Math.round(doc.confidence * 100) + "%";
+    $("r-pages-list").innerHTML = html || '<div class="page-label">No line items found.</div>';
+    $("r-json").textContent = JSON.stringify(doc, null, 2);
+    result.hidden = false;
+    result.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+})();
+</script>
+</body>
+</html>

@@ -8,10 +8,12 @@ __pycache__/
 .idea/
 *.md
 *.html
+!app/static/*.html
 venv/
 .DS_Store
 *.log
 *.pdf
+!app/static/samples/*.pdf
 results/
 result_*.json
 training_samples/
@@ -20,3 +22,5 @@ tests/
 .venv/
 eval/
 serving/
+
+data/

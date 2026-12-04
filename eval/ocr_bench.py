@@ -77,8 +77,8 @@ def rapid(args) -> int:
     from rapidocr import LangDet, LangRec, ModelType, OCRVersion, RapidOCR
 
     version, size = OCRVersion(args.version), ModelType(args.size)
-    lang_det = LangDet.MULTI if version == OCRVersion.PPOCRV6 else LangDet.CH
-    lang_rec = LangRec.MULTI if version == OCRVersion.PPOCRV6 else LangRec.CH
+    lang_det = LangDet.EN if version == OCRVersion.PPOCRV6 else LangDet.CH  # v6 routes by a listed language, not "multi"
+    lang_rec = LangRec.EN if version == OCRVersion.PPOCRV6 else LangRec.CH  # v6: one multilingual model, selected by any listed language
     engine = RapidOCR(params={
         "Det.ocr_version": version, "Det.model_type": size, "Det.lang_type": lang_det,
         "Rec.ocr_version": version, "Rec.model_type": size, "Rec.lang_type": lang_rec,

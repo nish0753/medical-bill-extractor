@@ -1,11 +1,13 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, field_validator
 from starlette.requests import Request
 from .extractor import extract_bill_data
 from . import tracing
 from .schemas import FinalResponse
+from .api_v2 import router as v2_router
 import logging
 import requests
 import asyncio
@@ -30,6 +32,8 @@ app = FastAPI(
     description="A Hybrid AI Pipeline for extracting structured data from medical bills.",
     version="1.1.0",
 )
+
+app.include_router(v2_router)
 
 # CORS Middleware
 app.add_middleware(
@@ -236,9 +240,17 @@ async def _extract_from_file(file: UploadFile) -> dict:
         return _failure_response(str(e))
 
 
-@app.get("/")
+INDEX_HTML = os.path.join(os.path.dirname(__file__), "static", "index.html")
+SAMPLES_DIR = os.path.join(os.path.dirname(__file__), "static", "samples")
+# Synthetic sample bills for the upload demo (scripts/make_sample_bills.py); never real patient bills.
+app.mount("/samples", StaticFiles(directory=SAMPLES_DIR), name="samples")
+
+
+@app.get("/", include_in_schema=False)
 async def read_index():
-    return RedirectResponse(url="/docs")
+    """Product overview page with a small upload demo."""
+    # Browsers must re-check the page on every visit, so a new deploy shows at once.
+    return FileResponse(INDEX_HTML, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/health")

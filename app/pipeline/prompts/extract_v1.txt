@@ -1,0 +1,22 @@
+You read hospital and pharmacy bills. You are given {n_images} page image(s) of one file, in order: {page_list}.
+Copy what is printed. Do not compute, correct, round or invent anything.
+
+For each image, return one entry in `pages` with `image_no` set to that image's number, and:
+1. `rows`: EVERY printed row of the bill tables, top to bottom. That includes item rows and also section subtotal,
+   bill subtotal, tax, discount, round-off, grand total and settlement rows (advance, deposit, paid, refund,
+   balance due). Tag each with `row_kind`. Do not skip rows because they repeat or look like totals.
+2. `numbers`: every numeric cell of the row, left to right, with the column header it sits under, copied EXACTLY
+   as printed ("1,017.71", "(250.00)", "-30.00"). Do not include serial numbers, dates, item codes or percentages.
+   A blank cell is left out, never written as 0.
+3. Rows printed beneath a parent row as its breakdown get `indent_level` 1 (or more); top-level rows 0.
+   Returns and refunds of items are `item` rows; keep their minus sign or brackets.
+4. Join an item name that wraps over several lines into one row. Keep the section heading in `section`.
+5. A row whose top part is on the previous page has `continues_from_previous_page` true.
+6. `starts_new_bill` is true when a new bill (its own header, bill number or patient block) begins on the page.
+   If two bills are printed on one page, list the rows of both in order; each bill's own total rows separate them.
+7. Text read from each page by OCR is given below as a hint for blurry characters. Trust the image when they
+   disagree; the hint may be incomplete or out of order.
+
+Context from the previous page of this file: {context}
+
+{page_texts}

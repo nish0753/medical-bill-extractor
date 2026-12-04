@@ -40,7 +40,13 @@ cp .env.example .env    # or create .env by hand, see Configuration
 uvicorn app.main:app --reload --port 8000
 ```
 
-Open http://127.0.0.1:8000/docs for the interactive API.
+Open http://127.0.0.1:8000 for the product page and upload demo, or http://127.0.0.1:8000/docs for the interactive API.
+
+Deploy to Google Cloud Run (scales to zero, so it stays within the free tier):
+
+```bash
+./deploy-cloudrun.sh    # REGION=..., SERVICE=... to override; needs gcloud and GOOGLE_API_KEY + LANGSMITH_API_KEY in .env
+```
 
 With Docker:
 
@@ -188,4 +194,4 @@ The redesign is specified in [`docs/context/`](docs/context/) and tracked in [`p
 - every printed line returned with a role (billable, summary or breakdown), so totals never double-count;
 - per-line source locations and confidence, checked against OCR text and the bill's own totals;
 - async jobs for long bills, and a review page for flagged documents;
-- a public demo (live on Render today).
+- a public demo on Google Cloud Run (`./deploy-cloudrun.sh`).

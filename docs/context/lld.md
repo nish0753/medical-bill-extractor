@@ -14,6 +14,48 @@ Approved by the owner on 2026-11-20 when M0 started. Marked **(P)** below; thres
 - **P6:** Injected-error tests of the checks (§11.4).
 - **P7:** Development/test split and the upload cycle (§11.1).
 
+## 0.1 Lean version (owner, 2026-12-03)
+
+The first build is a lean subset of this design. Everything below §1 still describes the full design; this section lists what the lean version changes or leaves out. Deferred parts keep their design here, so they can be added later without redesign.
+
+**Built:** stages 1 (ingest, rotation), 2 (page text), 4 (extraction), 5 (number grounding, §8.2), 6 (arithmetic, §8.1, §8.4, §8.5), 7 (roles, §8.6), 10 (confidence and status, §8.9), 11 (output views, §10), plus the injected-error tests (§11.4).
+
+**Deferred:** classification (§7.3), name grounding (P3, §8.3), coverage (P4, §8.7), serial continuity (P5, §8.8), repair and second reading (§9), the job queue, worker and SQLite tables (§4.1, §6.1), the review page (§5.2), and the stability runs (§11.5).
+
+**Changes:**
+
+| Topic | Full design | Lean version |
+|---|---|---|
+| Model calls | One page per call | **Two pages per call** (`BATCH_SIZE`, default 2). The prompt names each image's page; code assigns the physical `page_no` (invariant 5). Context (§3.3) is carried from one batch to the next |
+| Classification | Separate Flash-Lite call per page (§7.3) | Folded into the extraction output, **per page**: `page_type`, `starts_new_bill`, `bill_label_hint`, `is_handwritten`, `column_headers[]`. No extra call. Bill grouping follows §7.3's rule on these fields |
+| API | `POST /jobs` + polling (§5.1) | **`POST /v2/extract`**: multipart `file` or JSON `{"url"}`, runs the pipeline inside the request, returns the Document in `?view=core\|full`. Same validation and error body as §5.1. The old `/extract-bill-data` and `/extract-from-file` stay unchanged until the new pipeline replaces them (M4) |
+| Storage | SQLite + data folder (§4) | Data folder only (`DATA_DIR`), used as the cache: page text by `page_hash`, Gemini responses by cache key (§6.2). Lost on a Cloud Run restart, which only costs a re-read |
+| Rate limiting | `rate_ledger` table (§6.2) | In-process limiter per model; quota errors back off as in §6.2. A day-limit hit fails the request with a clear `quota_exhausted` error (no queue to wait in) |
+| Confidence caps | Include P3–P5 and second-reading caps | Only the caps whose checks exist: ungrounded, weakly grounded, row maths, handwritten, reconciliation, unreadable page |
+| Status | `passed` requires no P3–P5 flags | Same rule without the deferred flags. Trusted precision shows whether that is strict enough |
+
+**Module layout (lean subset of §1):**
+
+```
+app/
+├─ core/       settings.py
+├─ models/     document.py, internal.py, llm_io.py, enums.py
+├─ storage/    files.py, cache.py
+├─ pipeline/   ingest.py, rotation.py, page_text.py, ocr.py, extract.py, llm_client.py, prompts/
+├─ checks/     numbers.py, grounding.py, columns.py, arithmetic.py, roles.py, confidence.py
+├─ output/     views.py
+├─ runner.py   runs the stages for one document
+└─ (existing) main.py, extractor.py, schemas.py, tracing.py: the old pipeline, kept until M4
+```
+
+The dependency rules of §1 still apply: `checks/` is pure, only `pipeline/llm_client.py` calls Gemini, only `storage/` touches the file system. Tracing reuses `app/tracing.py`.
+
+**Built in M2 (2026-12-04):** stages 4–6 as above, plus `pipeline/assemble.py` (bills, lines and checks → the contract dict). Column choice (§8.4) also scores each candidate amount column by rows where rate × qty = amount, and fills missing quantity/rate from such a pair; cells under date, batch, expiry and code headers are dropped. Bill split: the model's `starts_new_bill` is believed only when the open bill has printed its total or the bill label changes; several answers for one image (two bills on a page) are all kept.
+
+**Built in M3 (2026-12-04):** §8.6 roles with three additions learned from the samples: children are continued across a page break only when they make the parent add up exactly; un-indented children are found by sum (a line with a rate, then rate-less lines adding up to it); children worth more than their parent revert to `billable` (an indent that was only layout). R1 case "line equals another bill's total" covers sample 14. §8.9 confidence with the lean caps, plus `unparsed_number` 0.5 and `children_mismatch` 0.6 (flags the document). `checks/recheck.py` re-runs all checks on an edited document; `eval/mutations.py` implements §11.4.
+
+**Evaluation:** `eval/run_baseline.py` gets a `--pipeline new` option that calls `runner.py` and saves the Document; it is scored with `run_eval --format contract`.
+
 ---
 
 ## 1. Module layout
@@ -61,21 +103,23 @@ flowchart LR
 
 ## 2. Configuration (`core/settings.py`)
 
-One settings object, read once at startup from environment variables or `.env`. Nothing else reads environment variables.
+One settings object, read once at startup from environment variables or `.env` (environment wins over the file). Nothing else in the new pipeline reads environment variables. **Built in M1.1 (2026-12-03)** with the lean subset: `GOOGLE_API_KEY` (checked only when extraction needs it), `DATA_DIR`, `RENDER_DPI`, `MAX_UPLOAD_MB`, `MODEL_EXTRACT`, `BATCH_SIZE`, `OCR_WORKERS`, `MONEY_TOL`; the rest arrive with their stages. Tests build their own with `load_settings({...}, env_file=None)`.
 
 | Setting | Default | Purpose |
 |---|---|---|
 | `GOOGLE_API_KEY` | (required) | Gemini key |
 | `DATA_DIR` | `./data` | Root for the database and files |
-| `RENDER_DPI` | 250 | Page rendering resolution |
+| `RENDER_DPI` | 200 (was 250; 200 matches the OCR benchmark's renders, 2026-12-03) | Page rendering resolution |
 | `MAX_UPLOAD_MB` | 20 | Upload size limit |
 | `MODEL_EXTRACT` / `MODEL_CLASSIFY` / `MODEL_REPAIR` | gemini-2.5-flash / gemini-2.5-flash-lite / gemini-2.5-pro | Model per job |
+| `BATCH_SIZE` | 2 | Pages per extraction call (lean version, §0.1) |
 | `RPM_<model>`, `RPD_<model>` | free-tier values, confirmed in M1 | Rate limits per model |
 | `MAX_LLM_CALLS_PER_DOC` | 3 × pages + 20 | Budget per document |
 | `REPAIR_MAX_ATTEMPTS` | 2 | Per section |
 | `OCR_WORKERS` | CPU count − 1 | Pages OCR'd in parallel |
 | `NAME_MATCH_MIN` | 80 | Fuzzy score (0–100) for name grounding (P3) |
 | `MONEY_TOL` | 0.01 | Tolerance for equality checks |
+| `TEXT_LAYER_MIN_WORDS` / `TEXT_LAYER_MIN_QUALITY` | 20 / 0.95 | PDF text-layer check (P1, §7.2) |
 
 ## 3. Data models
 
@@ -235,17 +279,20 @@ stateDiagram-v2
 
 1. Detect the type from the first bytes (`%PDF`, JPEG, PNG). Anything else gets `400`.
 2. PDF: render each page at `RENDER_DPI` with pdf2image, tolerating damaged streams (the samples log stream errors but still render). Image: one page, with the EXIF orientation applied.
-3. `page_hash` = sha256 of the rendered PNG bytes.
+3. `page_hash` = sha256 of the page's RGB pixels plus its size (changed 2026-12-03 from the PNG bytes, so the hash doesn't depend on the PNG encoder). Transparent images are painted onto white first. Rotation (step 4) is a separate module, built in M1.5.
 4. **Rotation:** run RapidOCR at 0° and score the page (sum of confidence × characters). If the score is below a threshold, or most text boxes are taller than wide, retry at 90°, 180° and 270° and keep the best. The chosen page is stored rotated upright.
 
 ### 7.2 Page text (`page_text.py`, `ocr.py`)
 
-1. If the PDF page has a text layer, extract its words with positions (pypdf), then run the **quality check (P1)**:
-   - the share of tokens made of normal characters;
-   - the share of number-like tokens that parse as numbers.
+1. If the PDF page has a text layer, extract its words with positions, then run the **quality check (P1)**. **Built in M1.3 (2026-12-03)**, `pipeline/page_text.py`:
+   - **Library:** pdfplumber (word boxes; pypdf has no per-word positions and jumbles reading order on sample 10). A fast pypdfium2 character count runs first, and pages with fewer characters than `TEXT_LAYER_MIN_WORDS` skip pdfplumber (it parses every scan image: 10 s on sample 12, now 0.1 s).
+   - **Hidden text is dropped:** a word is kept only if its box on the rendered page has ink (a pixel with luminance ≤ 160). Sample 9 carries a whole invisible column (~100 words per page) in the same font and colour as the visible text; hidden text must never ground a value. A partly drawn word keeps all its text.
+   - **Quality score** = the lower of (a) the share of words made only of normal characters (letters and digits in any script, combining marks, and `.,:;/-()%&#*+=@₹|[]'’`) and (b) the same share over words containing a digit. This replaces the original "number-like tokens parse as numbers" measure, which failed real layers (sample 10 glues codes to names: `Equipment(999311)`). Measured: samples 9 and 10 ≥ 0.99, sample 7 0.83.
+   - **Passes** with ≥ `TEXT_LAYER_MIN_WORDS` (20) visible words and score ≥ `TEXT_LAYER_MIN_QUALITY` (0.95); otherwise the page is OCR'd. Pages with `/Rotate` also go to OCR (their coordinates would need turning).
+   - Result per page: `ok`, `not_pdf`, `unreadable_layer`, `rotated_page`, `too_few_words` or `low_quality`, with visible and hidden word counts.
 
-   Both must be above their thresholds; otherwise the layer is discarded. Sample 7's garbage layer fails this check; samples 9 and 10 pass.
-2. Otherwise, run RapidOCR, with pages in parallel across `OCR_WORKERS` processes. Words go into `Word`, and are grouped into `TextLine`s by vertical overlap.
+   On the samples: 9 and 10 use the layer (every answer-key amount on the right page), 7 is rejected, the other 12 have no usable layer.
+2. Otherwise, run RapidOCR. **Built in M1.4 (2026-12-04)**, `pipeline/ocr.py`: PP-OCRv5 mobile on CPU, one engine per process, pages one after another (ONNX Runtime already uses every core). Each text box is split into words at spaces, with the box's width shared out by character position; words are grouped into `TextLine`s by vertical overlap, as for the text layer.
 3. Save `PageText` to `text/{page_hash}.json`.
 
 ### 7.3 Classify (`classify.py`), Gemini Flash-Lite
