@@ -54,11 +54,16 @@ def reconcile_bill(top_level_sum: Decimal, printed: Printed, tol: Decimal) -> Re
     formulas = {"inclusive": top_level_sum - discount + round_off}
     if printed.tax is not None:
         formulas["exclusive"] = top_level_sum + printed.tax - discount + round_off
+    if round_off:  # bills often print "Round Off 0.18" without the minus it applies with
+        formulas["inclusive, round-off subtracted"] = top_level_sum - discount - round_off
+        if printed.tax is not None:
+            formulas["exclusive, round-off subtracted"] = top_level_sum + printed.tax - discount - round_off
     diffs = {mode: total - value for mode, value in formulas.items()}
-    mode = min(diffs, key=lambda m: (abs(diffs[m]), m != "inclusive"))
-    diff = diffs[mode]
+    label = min(diffs, key=lambda m: (abs(diffs[m]), m != "inclusive"))
+    diff, mode = diffs[label], label.split(",")[0]
     if abs(diff) <= tol:
-        return Reconciliation("passed", diff, f"lines reconcile with the printed total ({mode} of tax)", mode)
+        return Reconciliation("passed", diff, f"lines reconcile with the printed total ({mode} of tax"
+                              + ("; round-off applied as a deduction)" if "subtracted" in label else ")"), mode)
     if printed.round_off is None and total == total.to_integral_value() and abs(diff) < Decimal("0.50"):
         return Reconciliation("passed", diff, f"lines reconcile after implicit rounding of {diff}", mode)
     return Reconciliation("mismatch", diff, f"lines differ from the printed total by {diff} (closest: {mode} of tax)",

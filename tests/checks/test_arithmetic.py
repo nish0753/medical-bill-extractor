@@ -37,3 +37,9 @@ def test_partial():
     assert reconcile_bill(D("500"), Printed(), TOL).status == "not_checkable"
     assert section_status(D("10"), None, TOL) == "not_checkable"
     assert section_status(D("10"), D("10.00"), TOL) == "passed"
+
+
+def test_round_off_printed_without_its_minus():
+    r = reconcile_bill(D("3814.65"), Printed(discount=D("381.46"), tax=D("192.75"), round_off=D("0.18"),
+                                             grand_total=D("3433")), TOL)
+    assert r.status == "passed" and r.tax_mode == "inclusive"

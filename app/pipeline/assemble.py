@@ -3,7 +3,8 @@
 - Bills: a new bill starts on a page marked `starts_new_bill` when the open bill has printed its total or the page
   names a different bill, or when an item row follows a printed grand total (two bills on one page, R6).
 - Amount column per bill (R3), number grounding per value (P2), row arithmetic, section and bill reconciliation (R4).
-- Roles (M2, provisional until M3's §8.6): rows printed beneath a parent are `breakdown` of it, the rest `billable`.
+- Roles: rows printed beneath a parent start as `breakdown` of it, the rest `billable`; checks/roles.py then applies
+  R1 and R2 across the document, and checks/confidence.py sets confidence and status.
 
 Output: the contract `document` dict (project-overview.md, Output contract), all views' fields included.
 """
@@ -12,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from app.checks import arithmetic, columns, grounding
+from app.checks import arithmetic, columns, confidence, grounding, roles
 from app.models.internal import PageText
 from app.models.llm_io import RowKind
 from app.pipeline.extract import ExtractedPage
@@ -195,34 +196,25 @@ def build_bill(n: int, bill: _Bill, texts: dict[int, PageText], tokens: dict[int
 
 def build_document(document_id: str, source_file: str, pages: list[ExtractedPage], texts: list[PageText],
                    tol: Decimal) -> dict:
+    """Bills and lines, then roles (§8.6), then confidence and status (§8.9)."""
     by_page = {t.page_no: t for t in texts}
     tokens = {t.page_no: grounding.page_tokens(t) for t in texts}
     bills = [build_bill(n, b, by_page, tokens, tol) for n, b in enumerate(split_bills(pages), start=1)]
-    reasons = []
-    for b in bills:
-        if b["reconciliation"]["status"] == "mismatch":
-            reasons.append(f"{b['bill_id']}: {b['reconciliation']['reason']}")
-    ungrounded = sum("ungrounded_value" in ln["flags"] for b in bills for ln in b["lines"])
-    if ungrounded:
-        reasons.append(f"{ungrounded} value(s) not found on the page")
-    missing = [p.page_no for p in pages if p.missing]
     first = {}
     for p in pages:  # a page can have several entries (one per bill on it); describe each page once
         first.setdefault(p.page_no, p)
     handwritten = {n for n in first if any(p.extraction.is_handwritten for p in pages if p.page_no == n)}
-    if missing:
-        reasons.append(f"no answer from the model for page(s) {missing}")
-    n_lines = sum(len(b["lines"]) for b in bills)
-    status = "failed" if n_lines == 0 else ("flagged" if reasons else "passed")
-    if n_lines == 0:
-        reasons.append("no line items found")
-    return {
+    doc = {
         "schema_version": 2, "document_id": document_id, "source_file": source_file, "page_count": len(first),
-        "status": status, "status_reasons": reasons, "confidence": None,
-        "confidence_reason": "confidence is computed from M3 on",
+        "status": None, "status_reasons": [], "confidence": None, "confidence_reason": None,
         "pages": [{"page_no": n, "page_type": p.extraction.page_type.value,
                    "rotation_applied": by_page[n].rotation if n in by_page else 0,
                    "text_source": by_page[n].source.value if n in by_page else None,
                    "is_handwritten": n in handwritten} for n, p in sorted(first.items())],
         "bills": bills,
+        "missing_pages": [p.page_no for p in pages if p.missing],
     }
+    roles.apply_roles(doc, tol)
+    doc["bills"] = [b for b in doc["bills"] if b["lines"]]  # detail merged into its summary bill
+    confidence.score(doc)
+    return doc

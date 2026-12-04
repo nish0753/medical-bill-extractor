@@ -52,6 +52,8 @@ The dependency rules of §1 still apply: `checks/` is pure, only `pipeline/llm_c
 
 **Built in M2 (2026-12-04):** stages 4–6 as above, plus `pipeline/assemble.py` (bills, lines and checks → the contract dict). Column choice (§8.4) also scores each candidate amount column by rows where rate × qty = amount, and fills missing quantity/rate from such a pair; cells under date, batch, expiry and code headers are dropped. Bill split: the model's `starts_new_bill` is believed only when the open bill has printed its total or the bill label changes; several answers for one image (two bills on a page) are all kept.
 
+**Built in M3 (2026-12-04):** §8.6 roles with three additions learned from the samples: children are continued across a page break only when they make the parent add up exactly; un-indented children are found by sum (a line with a rate, then rate-less lines adding up to it); children worth more than their parent revert to `billable` (an indent that was only layout). R1 case "line equals another bill's total" covers sample 14. §8.9 confidence with the lean caps, plus `unparsed_number` 0.5 and `children_mismatch` 0.6 (flags the document). `checks/recheck.py` re-runs all checks on an edited document; `eval/mutations.py` implements §11.4.
+
 **Evaluation:** `eval/run_baseline.py` gets a `--pipeline new` option that calls `runner.py` and saves the Document; it is scored with `run_eval --format contract`.
 
 ---

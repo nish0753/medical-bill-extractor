@@ -8,7 +8,7 @@ Update this file after every meaningful implementation change.
 
 ## Current Goal
 
-- M2 (lean) done 2026-12-04 (M1.1–M1.4 done; M1.5 rotation deferred, it only affects sample 3). **Next: M3** (roles, confidence and status, output views), then M4 (API + deploy).
+- M3 (lean) done 2026-12-04, except the injected-error target for three error types (needs deferred checks P3–P5: owner to decide). **Next: M4** (`POST /v2/extract`, product page on the new pipeline, Cloud Run deploy). M1.5 rotation still deferred (sample 3 only).
 
 ## Completed
 
@@ -96,6 +96,19 @@ Update this file after every meaningful implementation change.
 
   Lessons from the run (all fixed in code, no prompt change): the model returns dates, batch numbers and units ("1 No", "30 TAB") as cells despite the prompt, so `columns.py` drops non-number headers and reads numbers with units; mislabelled columns (sample 6 prints the rate under "AMOUNT", the charged amount under "TOTALAMT") are resolved by rate × qty = amount; the model marks the first page of every batch as a new bill (only believed when the open bill has printed its total or the label changes); and it returns two entries for one image when two bills share a page (sample 7: both kept). A partial bill is never reconciled against a subtotal (R7).
   Open, for M3: passed-but-wrong dev documents are 10 and 13 (roles: R1, R2). Sample 2's half-row shift is caught by the bill total (−30.00) but not located (name grounding P3 is deferred). Quantity/rate gaps on dev: sample 12 has no rate column (the key derives 80.00 from Gross), sample 13 prints no quantity on 12 pharmacy rows (the key assumes 1), sample 3 is rotated and handwritten (Rs/Ps columns, M1.5).
+- **M3 done (2026-12-04):** `checks/roles.py` (R2: indented children; children continued across a page break only when they make the parent add up; un-indented children found by sum (a line with a rate followed by rate-less lines that add up to it); children worth more than the parent revert to billable (layout indent, sample 14); R1: a line equal to another bill's grand total is that bill's `summary` (sample 14 PHARMACY CHARGES); detail without a total next to a self-consistent summary bill becomes `breakdown` of the matching summary line, or the summary lines become `summary` when the detail is complete; the detail is merged into the summary bill), `checks/confidence.py` (§8.9 caps; flagged ⇒ confidence < 0.7), `checks/recheck.py` (re-run every check on an edited document), `output/views.py` (core/full). Round-off printed without its minus is tried both ways (sample 5). Product page: six one-click sample bills (three synthetic from `scripts/make_sample_bills.py`, handwritten samples 3, 8, 11; owner says the training bills are hackathon samples, OK to publish). Offline suite 233 passed.
+
+  | lean-m3 (from the M2 cache, no new model calls) | dev | test |
+  |---|---|---|
+  | Line recall / precision | 99.2% / 99.2% | 99.0% / 99.0% |
+  | Amount exact match | 99.6% | 99.7% |
+  | Role accuracy | **100%** (M2: 84.7%) | 100% |
+  | Billable total match (complete docs) | 66.7% | 75.0% |
+  | Trusted precision | **100%** (M2: 60%) | 100% |
+  | Flag recall | **100%** | 100% |
+  | Documents fully correct | 7/10 | 3/5 (10/15 overall, M2: 5/15) |
+
+  Injected-error tests (`python -m eval.mutations`, report `eval/reports/2026-12-04_mutations-dev.md`, 6 measurable dev docs): digit change 100%, invented row 100%, role error 96.7% (target 95% met); dropped row 66.7% and duplicated row 66.7% (caught on every complete bill, never on partial bills 9 and 13: needs coverage P4 or serial continuity P5); name shift 0% (needs name grounding P3); column swap not measurable (the key records no Gross amounts outside sample 12). Not measurable: samples 3 and 7 (handwriting OCR misses values), 12 (the key's rate is derived from Gross, so rate × qty ≠ Net), 14 (the bill's own ₹262.69 error, R8).
 - Tracing on Render (2026-11-21): no traces arrived because Render never had the LangSmith variables (`.env` is not in the image; `render.yaml` only set `GOOGLE_API_KEY`), and the old "tracing on" log line was lost because `tracing.setup()` runs before logging is configured. Fixed: `tracing.status()` is logged by `app/main.py` at startup with the reason when off; `render.yaml` lists the LangSmith variables (key `sync: false`, environment `production`, images off).
 - Runner notes: `eval/backends.py` swaps only the model call (OpenAI-compatible API); images are re-saved as RGB because SGLang's Qwen processor rejects grayscale.
 
@@ -118,7 +131,7 @@ Lean milestones (owner, 2026-12-03). Deferred work is listed after them.
 | M0 | Answer key v2, scorer, baseline | Done 2026-11-20 |
 | M1 | Ingest, page text with positions (stages 1–2) | Every sample page has words with positions from the right source; sample 3 upright |
 | M2 ✅ 2026-12-04 | Extraction in 2-page batches, grounding, arithmetic (stages 4–6) | Contract output for all 15 samples; `run_eval --format contract` line recall ≥ the Gemini r7 run (dev 92.3%, pages counted); ungrounded rate measured |
-| M3 | Roles, confidence and status, output views (stages 7, 10, 11); injected-error tests (§11.4) | Samples 4, 10, 13 and 14 get the right roles; every `passed` dev document fully correct; flag recall measured |
+| M3 ✅ 2026-12-04 (injected-error target partly met) | Roles, confidence and status, output views (stages 7, 10, 11); injected-error tests (§11.4) | Samples 4, 10, 13 and 14 get the right roles; every `passed` dev document fully correct; flag recall measured |
 | M4 | Synchronous API for the new pipeline (`POST /v2/extract`), product page switched to it, Cloud Run deploy | New pipeline live behind the demo; old endpoints kept until then |
 | M5 | Tune to targets | Targets in `project-overview.md` met on the test split |
 
