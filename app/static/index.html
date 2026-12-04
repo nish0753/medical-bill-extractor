@@ -159,6 +159,10 @@
   tr.breakdown td, tr.summary td { color: var(--ink-3); }
   tr.breakdown td:first-child { padding-left: 34px; }
   .flag { display: block; font-size: 11px; color: #b54708; margin-top: 2px; }
+  .quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; font-size: 14px; color: var(--ink-2); }
+  .chip { font: inherit; font-size: 13px; font-weight: 550; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
+  .chip:hover, .chip:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
+  .quick a { font-size: 13px; color: var(--accent); }
 </style>
 </head>
 <body>
@@ -189,6 +193,13 @@
       <div class="cta">
         <a class="btn btn-primary" href="#try">Try it with a bill</a>
         <a class="btn btn-ghost" href="/docs">View the API</a>
+      </div>
+      <div class="quick">
+        <span>No bill handy? Run a sample:</span>
+        <button type="button" class="chip" data-sample="/samples/hospital-bill.pdf">Hospital bill</button>
+        <button type="button" class="chip" data-sample="/samples/pharmacy-invoice.jpg">Pharmacy invoice</button>
+        <button type="button" class="chip" data-sample="/samples/handwritten-pharmacy.pdf">Handwritten bill</button>
+        <a href="#try">all 6 samples</a>
       </div>
     </div>
 
@@ -272,14 +283,14 @@
 <section class="soft" id="results">
   <div class="wrap">
     <h2>Measured, not guessed</h2>
-    <p class="sub">Checked against a hand-verified answer key of hospital bills: 1,069 lines on 50 pages.</p>
+    <p class="sub">The live pipeline, run on 15 real-world hospital and pharmacy bills (50 pages, 1,069 line items) and compared line by line with a hand-checked answer key.</p>
     <div class="stats">
-      <div class="card stat"><b>99%</b><span>of line items found</span></div>
-      <div class="card stat"><b>99.6%</b><span>of amounts exactly right</span></div>
-      <div class="card stat"><b>100%</b><span>of bills marked <i>passed</i> were fully correct</span></div>
-      <div class="card stat"><b>100%</b><span>of bills with any error were flagged</span></div>
+      <div class="card stat"><b>99.2%</b><span>of line items found (1,061 of 1,069)</span></div>
+      <div class="card stat"><b>99.7%</b><span>of amounts exactly right</span></div>
+      <div class="card stat"><b>7 of 7</b><span>bills marked <i>passed</i> were fully correct</span></div>
+      <div class="card stat"><b>4 of 4</b><span>bills with any error were flagged for review</span></div>
     </div>
-    <p class="fine">Development split, Gemini 2.5 Flash, December 2026. Originally built for the Bajaj Finserv Datathon.</p>
+    <p class="fine">Measured 4 December 2026 with Gemini 2.5 Flash and RapidOCR, all 15 bills. 11 of the 15 came out fully correct; the other 4 were all flagged. Originally built for the Bajaj Finserv Datathon.</p>
   </div>
 </section>
 
@@ -400,6 +411,12 @@
     } catch (err) {
       setStatus(err.message, true);
     }
+  }));
+
+  document.querySelectorAll(".chip[data-sample]").forEach((chip) => chip.addEventListener("click", () => {
+    const card = document.querySelector('.sample[data-src="' + chip.dataset.sample + '"]');
+    document.getElementById("try").scrollIntoView({ behavior: "smooth", block: "start" });
+    if (card) card.click();
   }));
 
   input.addEventListener("change", () => { sampleButtons.forEach((b) => b.setAttribute("aria-pressed", "false")); choose(input.files[0]); });

@@ -249,7 +249,8 @@ app.mount("/samples", StaticFiles(directory=SAMPLES_DIR), name="samples")
 @app.get("/", include_in_schema=False)
 async def read_index():
     """Product overview page with a small upload demo."""
-    return FileResponse(INDEX_HTML, media_type="text/html")
+    # Browsers must re-check the page on every visit, so a new deploy shows at once.
+    return FileResponse(INDEX_HTML, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/health")
