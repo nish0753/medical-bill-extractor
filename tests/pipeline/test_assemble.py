@@ -110,3 +110,31 @@ def test_lone_final_subtotal_is_the_total():
     t = text(1, "A 1 800.00 800.00", "B 1 700.00 700.00", "Total 1,500.00", "C 1 5.00 5.00")
     b = build_document("d", "f.png", [page(1, rows, new=True)], [t], D("0.01"))["bills"][0]
     assert b["reconciliation"]["status"] == "not_checkable"
+
+
+def amount_only(name, value):
+    return Row(row_kind=RowKind.ITEM, item_name=name, numbers=[Cell(header="Amount", text=value)])
+
+
+def test_printed_total_confirms_one_unreadable_amount():
+    rows = [amount_only("CONSULTATION", "500.00"), amount_only("DRESSING", "200.00"),
+            total(RowKind.GRAND_TOTAL, "Total", "700.00")]
+    t = text(1, "CONSULTATION 500.00", "DRESSING smudge", "Total 700.00")
+    doc = build_document("d", "f.pdf", [page(1, rows, new=True)], [t], D("0.01"))
+    line = doc["bills"][0]["lines"][1]
+    assert line["flags"] == ["confirmed_by_total"] and line["confidence"] == 0.7
+    assert doc["status"] == "passed"
+
+    t = text(1, "CONSULTATION smudge", "DRESSING smudge", "Total 700.00")  # two unreadable: the total can't pick
+    doc = build_document("d", "f.pdf", [page(1, rows, new=True)], [t], D("0.01"))
+    assert doc["status"] == "flagged"
+
+
+def test_page_label_belongs_to_the_first_bill_on_the_page():
+    rows = [item("CONSULTATION", "1", "500.00", "500.00"), total(RowKind.GRAND_TOTAL, "Total", "500.00"),
+            item("PARACETAMOL", "10", "2.00", "20.00"), total(RowKind.GRAND_TOTAL, "Total", "20.00")]
+    t = text(1, "CONSULTATION 1 500.00 500.00", "Total 500.00", "PARACETAMOL 10 2.00 20.00", "Total 20.00")
+    ex = ExtractedPage(1, PageExtraction(image_no=1, page_type=PageType.DETAIL, starts_new_bill=True,
+                                         bill_label_hint="OPD Bill 17", is_handwritten=False, rows=rows))
+    doc = build_document("d", "f.pdf", [ex], [t], D("0.01"))
+    assert [b["label"] for b in doc["bills"]] == ["OPD Bill 17", None]

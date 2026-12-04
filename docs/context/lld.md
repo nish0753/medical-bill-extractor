@@ -135,7 +135,7 @@ One settings object, read once at startup from environment variables or `.env` (
 | `Role` | `billable`, `summary`, `breakdown` |
 | `Grounding` | `grounded`, `weakly_grounded`, `ungrounded`, `not_applicable` |
 | `ReconStatus` | `passed`, `mismatch`, `not_checkable` |
-| `Flag` | `ungrounded_value`, `weakly_grounded`, `name_not_on_row`, `row_math_mismatch`, `possible_missing_row`, `serial_gap`, `serial_duplicate`, `handwritten_uncertain`, `negative_return`, `children_mismatch`, `second_read_disagrees`, `page_unreadable` |
+| `Flag` | `ungrounded_value`, `weakly_grounded`, `name_not_on_row`, `row_math_mismatch`, `possible_missing_row`, `serial_gap`, `serial_duplicate`, `handwritten_uncertain`, `negative_return`, `children_mismatch`, `second_read_disagrees`, `page_unreadable`, `confirmed_by_total` |
 
 ### 3.2 Page text (`models/internal.py`)
 
@@ -331,6 +331,7 @@ For each quantity, rate and amount:
 1. **Exact:** the normalised value equals a normalised OCR token on the same page → `grounded`, and that token's bbox becomes the source.
 2. **Near (P2):** one character differs, and the pair is a known OCR confusion (1↔7, 0↔8, 5↔6, 3↔8, 1↔4) → `weakly_grounded`.
 3. Otherwise → `ungrounded` and flag `ungrounded_value`.
+4. Built (2026-12-04): before step 3, a value of three or more digits that starts an OCR number followed only by paise zeros, or ends it (Rs/Ps columns run together), is `weak`. After the bill is reconciled, if it passed against a grand total found exactly on the bill's pages and exactly one summed line is `ungrounded_value` on its amount alone, that line becomes `confirmed_by_total` (cap 0.7, not flagging, no reconciled floor). `grounding.confirm_by_total`, called from `assemble.build_bill` and `recheck`.
 
 Search order: first the OCR line nearest the row (by y-position), then the whole page. This stops a common value such as `1.00` from being "grounded" by an unrelated cell.
 

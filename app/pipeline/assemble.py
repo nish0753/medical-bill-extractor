@@ -61,18 +61,21 @@ def split_bills(pages: list[ExtractedPage]) -> list[_Bill]:
         ex = page.extraction
         if not bills or (ex.starts_new_bill and bills[-1].rows and _really_new(bills[-1], ex.bill_label_hint)):
             bills.append(_Bill(ex.bill_label_hint))
+        labelled = bills[-1]  # the page's label belongs to the bill open at the top of the page
         for row in ex.rows:
             current = bills[-1]
             if row.row_kind is RowKind.ITEM and current.has_total and row.indent_level == 0:
-                current = _Bill(ex.bill_label_hint)
+                # A second bill further down the page (sample 11): the page's one label is the first bill's, so
+                # this one stays unlabelled rather than wrongly labelled.
+                current = _Bill(None)
                 bills.append(current)
             if row.row_kind is RowKind.GRAND_TOTAL:
                 current.has_total = True
             current.rows.append(_Row(page.page_no, row, columns.cells_of(row.numbers)))
             if page.page_no not in current.page_nos:
                 current.page_nos.append(page.page_no)
-        if bills[-1].label is None and ex.bill_label_hint:
-            bills[-1].label = ex.bill_label_hint
+        if labelled.label is None and ex.bill_label_hint:
+            labelled.label = ex.bill_label_hint
     return [b for b in bills if b.rows]
 
 
@@ -122,6 +125,13 @@ def _blocks(rows: list[_Row], items: list[_Row]) -> list[tuple[str | None, list[
                 out.append((name, open_block, value))
             open_block = []
     return out
+
+
+def _on_bill_pages(value: Decimal | None, page_nos: list[int], texts: dict, tokens: dict) -> bool:
+    """The printed total itself is on one of the bill's pages (exactly, not by a near match)."""
+    return value is not None and any(
+        (g := grounding.ground(value, tokens.get(n, []), texts[n])) is not None and g.status == grounding.GROUNDED
+        for n in page_nos if n in texts)
 
 
 def build_bill(n: int, bill: _Bill, texts: dict[int, PageText], tokens: dict[int, list], tol: Decimal) -> dict:
@@ -182,6 +192,9 @@ def build_bill(n: int, bill: _Bill, texts: dict[int, PageText], tokens: dict[int
 
     top_sum = sum((amount(i) for i in top), ZERO)
     rec = arithmetic.reconcile_bill(top_sum, printed, tol)
+    grounding.confirm_by_total(lines, rec.status == "passed",
+                               _on_bill_pages(printed.grand_total, bill.page_nos, texts, tokens),
+                               {lines[i]["line_id"] for i in top})
     sections = []
     for name, idxs, value in blocks:
         extracted = sum((amount(i) for i in idxs), ZERO)

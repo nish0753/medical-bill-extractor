@@ -10,7 +10,8 @@ from decimal import Decimal
 from app.checks import arithmetic, confidence, grounding
 from app.models.internal import PageText
 
-DERIVED = {"ungrounded_value", "weakly_grounded", "row_math_mismatch", "children_mismatch", "negative_return"}
+DERIVED = {"ungrounded_value", "weakly_grounded", "row_math_mismatch", "children_mismatch", "negative_return",
+           "confirmed_by_total"}
 ZERO = Decimal("0")
 
 
@@ -26,12 +27,14 @@ def recheck(doc: dict, texts: list[PageText], tol: Decimal) -> dict:
         for ln in lines:
             flags = [f for f in ln.get("flags", []) if f not in DERIVED]
             page = by_page.get(ln["page_no"])
-            statuses = set()
+            grounds = {}
             if page is not None:
                 for field in ("item_quantity", "item_rate", "item_amount"):
                     g = grounding.ground(_d(ln.get(field)), tokens[ln["page_no"]], page, ln.get("item_name") or "")
                     if g is not None:
-                        statuses.add(g.status)
+                        grounds[field] = g.status
+            ln["grounding"] = grounds
+            statuses = set(grounds.values())
             if grounding.UNGROUNDED in statuses:
                 flags.append("ungrounded_value")
             elif grounding.WEAK in statuses:
@@ -53,6 +56,10 @@ def recheck(doc: dict, texts: list[PageText], tol: Decimal) -> dict:
         printed = arithmetic.Printed(_d(p.get("subtotal")), _d(p.get("discount")), _d(p.get("tax")),
                                      _d(p.get("round_off")), _d(p.get("grand_total")))
         rec = arithmetic.reconcile_bill(sum((_d(ln["item_amount"]) or ZERO for ln in top), ZERO), printed, tol)
+        total_found = printed.grand_total is not None and any(
+            (g := grounding.ground(printed.grand_total, tokens.get(n, []), by_page[n])) is not None
+            and g.status == grounding.GROUNDED for n in bill.get("page_nos", []) if n in by_page)
+        grounding.confirm_by_total(lines, rec.status == "passed", total_found, {ln["line_id"] for ln in top})
         bill["reconciliation"] = {"status": rec.status, "difference": None if rec.difference is None
                                   else float(rec.difference), "reason": rec.reason}
         for section in bill.get("sections", []):
