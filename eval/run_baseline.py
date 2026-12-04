@@ -4,6 +4,10 @@
     python -m eval.run_baseline --out eval/outputs/cord-legacy --inputs ../EXTERNAL_DATASETS/cord/images
     python -m eval.run_baseline --out eval/outputs/qwen36-legacy --backend qwen-modal --budget-usd 15 --gpu-rate 6.25
     python -m eval.run_baseline --out eval/outputs/qwen36-self --backend modal-vllm --budget-usd 10 --gpu-rate 4
+    python -m eval.run_baseline --out eval/outputs/lean-m2 --pipeline new     # the lean pipeline (app/runner.py)
+
+`--pipeline new` saves the contract document (score with `run_eval --format contract`); a failed run saves
+{"status": "failed", "error": ...}. Gemini answers and OCR are cached in DATA_DIR, so re-runs cost no quota.
 
 Backends: `gemini` (the app as it is) or `qwen-modal` (same pipeline, model call sent to a Modal endpoint;
 env TOKENID / TOKEN_SECRET (Modal proxy-auth token); QWEN_BASE_URL; optional QWEN_MODEL) or `modal-vllm`
@@ -63,7 +67,24 @@ def use_bench_ocr(engine: str) -> None:
     extractor._extract_ocr_text = bench_ocr
 
 
+_pipeline = {"name": "legacy"}
+
+
+async def run_one_new(path: Path) -> dict:
+    from app.pipeline.llm_client import QuotaExhausted
+    from app.runner import run_document
+
+    try:
+        return await run_document(path.read_bytes(), path.name)
+    except QuotaExhausted:
+        raise
+    except Exception as exc:
+        return {"status": "failed", "error": f"{type(exc).__name__}: {exc}"[:500], "bills": [], "pages": []}
+
+
 async def run_one(path: Path) -> dict:
+    if _pipeline["name"] == "new":
+        return await run_one_new(path)
     from app.extractor import extract_bill_data
     from app.main import build_response
 
@@ -93,18 +114,25 @@ async def run_all(files: list[Path], out: Path, force: bool, pause: float,
             break
         start = time.monotonic()
         n_calls = len(backends.USAGE)
-        resp = await run_one(path)
+        try:
+            resp = await run_one(path)
+        except Exception as exc:  # daily quota: stop, keep what is done; a re-run resumes from the cache
+            print(f"STOPPED at {path.stem}: {exc}", flush=True)
+            break
         secs = round(time.monotonic() - start, 1)
         (out / f"{path.stem}.json").write_text(json.dumps(resp, indent=2) + "\n")
-        items = (resp.get("data") or {}).get("total_item_count")
+        items = (resp.get("data") or {}).get("total_item_count") if "data" in resp else \
+            sum(len(b.get("lines", [])) for b in resp.get("bills", []))
+        ok = resp.get("is_success") if "data" in resp else resp.get("status") != "failed"
         calls = backends.USAGE[n_calls:]
-        meta[path.stem] = {"seconds": secs, "is_success": resp.get("is_success"), "items": items, "error": resp.get("error"),
+        meta[path.stem] = {"seconds": secs, "is_success": ok, "status": resp.get("status"), "items": items, "error": resp.get("error"),
                            "model_calls": len(calls),
                            "prompt_tokens": sum(c["prompt_tokens"] or 0 for c in calls) or None,
                            "completion_tokens": sum(c["completion_tokens"] or 0 for c in calls) or None}
         meta_path.write_text(json.dumps(meta, indent=2) + "\n")
-        print(f"{path.stem}: {'ok' if resp.get('is_success') else 'FAILED'} in {secs}s, {items} items"
-              + (f" ({resp.get('error')})" if not resp.get("is_success") else ""), flush=True)
+        print(f"{path.stem}: {'ok' if ok else 'FAILED'} in {secs}s, {items} items"
+              + (f", {resp['status']}" if "status" in resp else "")
+              + (f" ({resp.get('error')})" if not ok else ""), flush=True)
         if i < len(todo) - 1:
             await asyncio.sleep(pause)
 
@@ -116,6 +144,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--inputs", type=Path, help="folder of PDFs/images to run instead of the 15 training samples")
     ap.add_argument("--force", action="store_true", help="re-run samples that already have an output")
     ap.add_argument("--pause", type=float, default=20.0, help="seconds between documents (free-tier rate limits)")
+    ap.add_argument("--pipeline", choices=("legacy", "new"), default="legacy")
     ap.add_argument("--backend", choices=("gemini", "qwen-modal", "modal-vllm"), default="gemini")
     ap.add_argument("--budget-usd", type=float, help="stop when elapsed time x --gpu-rate reaches this")
     ap.add_argument("--gpu-rate", type=float, default=0.0, help="USD per hour of the endpoint's GPU")
@@ -132,6 +161,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     args.out.mkdir(parents=True, exist_ok=True)
+    _pipeline["name"] = args.pipeline
     if args.inputs:
         files = sorted(f for f in args.inputs.iterdir() if f.suffix.lower() in MIME)
     else:

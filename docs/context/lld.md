@@ -50,6 +50,8 @@ app/
 
 The dependency rules of §1 still apply: `checks/` is pure, only `pipeline/llm_client.py` calls Gemini, only `storage/` touches the file system. Tracing reuses `app/tracing.py`.
 
+**Built in M2 (2026-12-04):** stages 4–6 as above, plus `pipeline/assemble.py` (bills, lines and checks → the contract dict). Column choice (§8.4) also scores each candidate amount column by rows where rate × qty = amount, and fills missing quantity/rate from such a pair; cells under date, batch, expiry and code headers are dropped. Bill split: the model's `starts_new_bill` is believed only when the open bill has printed its total or the bill label changes; several answers for one image (two bills on a page) are all kept.
+
 **Evaluation:** `eval/run_baseline.py` gets a `--pipeline new` option that calls `runner.py` and saves the Document; it is scored with `run_eval --format contract`.
 
 ---
@@ -288,7 +290,7 @@ stateDiagram-v2
    - Result per page: `ok`, `not_pdf`, `unreadable_layer`, `rotated_page`, `too_few_words` or `low_quality`, with visible and hidden word counts.
 
    On the samples: 9 and 10 use the layer (every answer-key amount on the right page), 7 is rejected, the other 12 have no usable layer.
-2. Otherwise, run RapidOCR, with pages in parallel across `OCR_WORKERS` processes. Words go into `Word`, and are grouped into `TextLine`s by vertical overlap.
+2. Otherwise, run RapidOCR. **Built in M1.4 (2026-12-04)**, `pipeline/ocr.py`: PP-OCRv5 mobile on CPU, one engine per process, pages one after another (ONNX Runtime already uses every core). Each text box is split into words at spaces, with the box's width shared out by character position; words are grouped into `TextLine`s by vertical overlap, as for the text layer.
 3. Save `PageText` to `text/{page_hash}.json`.
 
 ### 7.3 Classify (`classify.py`), Gemini Flash-Lite

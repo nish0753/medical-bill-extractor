@@ -8,7 +8,7 @@ Update this file after every meaningful implementation change.
 
 ## Current Goal
 
-- M1 (lean): every sample page becomes an upright image plus words with positions, from the PDF text layer when it passes the quality check, otherwise from RapidOCR on CPU. Units M1.1–M1.5 under Next Up; M1.1–M1.3 done, **next: M1.4 (RapidOCR)**.
+- M2 (lean) done 2026-12-04 (M1.1–M1.4 done; M1.5 rotation deferred, it only affects sample 3). **Next: M3** (roles, confidence and status, output views), then M4 (API + deploy).
 
 ## Completed
 
@@ -80,6 +80,22 @@ Update this file after every meaningful implementation change.
 - **M1.1 done (2026-12-03):** `app/core/settings.py` (frozen `Settings`, `load_settings(env, env_file)`, cached `get_settings()`; environment beats `.env`; invalid values raise `SettingsError` naming the variable; the API key is checked only by `require_google_api_key()`), `app/models/enums.py` (`TextSource`), `app/models/internal.py` (`BBox` normalised 0–1 with `union` and `vertical_overlap`, `Word`, `TextLine.from_words`, `PageText`). Tests in `tests/core/`, `tests/models/` (31); offline suite 124 passed. `/data/` (the future `DATA_DIR`) is ignored by git, Docker and gcloud. The old pipeline is untouched.
 - **M1.2 done (2026-12-03):** `app/pipeline/ingest.py`: `ingest(bytes, settings)` → `IngestedDocument` (kind, file sha256, source bytes kept for the text layer, `RenderedPage`s with `page_no`, RGB image, `page_hash`). Type from the first bytes (`%PDF-` anywhere in the first 1 KB, JPEG, PNG); `IngestError` with codes `empty_file`, `unsupported_type`, `unreadable_file`; poppler missing is a server error, not the user's. EXIF orientation applied to images; transparency painted onto white. `FileKind` added to `models/enums.py`. All 15 samples: 50 pages, page counts equal the answer key, **every page pixel-identical to the OCR benchmark's renders** (so benchmark OCR scores carry over), 9.3 s in total at 200 DPI on the M2. Tests: `tests/pipeline/test_ingest.py` (20); offline suite 144 passed. Note: all pages are held in memory (~11 MB each at 200 DPI), fine for the lean sync version; a page-count limit is still an open question.
 - **M1.3 done (2026-12-03):** `app/pipeline/page_text.py` (`read_text_layer(doc, settings)` → one `TextLayerResult` per page) and `app/pipeline/lines.py` (`group_lines`, shared with OCR). pdfplumber chosen over pypdf (word boxes, reading order); pypdfium2 pre-count skips scans fast; both added to `requirements.txt`. Quality measure redefined from the samples (`lld.md` §7.2): sample 7 0.83 → rejected, samples 9 and 10 ≥ 0.99 → used, with all 70 answer-key amounts on the right page; 12 scanned samples → OCR. **Found: sample 9 has an invisible text column** (~100 words per page, same font and colour as visible text); words without ink on the rendered page are now dropped, so hidden text can't ground values. Hindi vowel signs count as normal text. Boxes checked visually against the render. Whole set: 1.4 s. Tests: `tests/pipeline/test_page_text.py`, `test_lines.py`, with a small text-PDF builder (`tests/pipeline/pdf_factory.py`); offline suite 182 passed.
+- **M1.4 done (2026-12-04):** `app/pipeline/ocr.py`, RapidOCR **PP-OCRv5 mobile** on CPU (owner chose by going ahead with the recommendation; benchmark 2026-12-03: 99.3% dev / 98.0% test of answer-key amounts on the right page, ~4 s per page; v5 server 27–49 s per page, v6 tiny 96.6%). Boxes are split into words by character position, then grouped into lines like the text layer. OCR text is cached by page hash in `DATA_DIR/text/`. Sample 2: 52/52 amounts found. M1.5 (rotation) deferred: only sample 3 needs it.
+- **M2 done (2026-12-04):** `models/llm_io.py` (per-page extraction: every row with `row_kind`, every numeric cell as `{header, text}`, `indent_level`, per-page classification fields), `pipeline/prompts/extract_v1.txt`, `pipeline/llm_client.py` (the only Gemini caller; responses cached in `DATA_DIR/llm/` by a hash of model + prompt + page hashes; daily limit raises `QuotaExhausted`), `pipeline/extract.py` (2-page batches, context carried, physical page numbers from code), `checks/numbers.py`, `columns.py`, `grounding.py`, `arithmetic.py`, `pipeline/assemble.py` (bills, lines, checks → contract dict), `storage/cache.py`, `runner.py`. Eval: `python -m eval.run_baseline --out eval/outputs/lean-m2 --pipeline new`, scored with `--format contract` (report `eval/reports/2026-12-04_lean-m2.md`). 15 samples took 27 Gemini calls (within one day's free quota) and ~9 min; re-runs from the cache take seconds and no quota. Offline suite 222 passed.
+
+  | lean-m2 (Gemini 2.5 Flash, pages counted) | dev | test |
+  |---|---|---|
+  | Line recall | **99.2%** (r7 baseline 92.3%) | 99.0% |
+  | Line precision | 99.2% | 99.0% |
+  | Amount exact match | 99.6% | 99.7% |
+  | Quantity / rate match | 74.3% / 85.6% | 100% / 100% |
+  | Role accuracy (provisional roles) | 84.7% | 98.0% |
+  | Ungrounded rate | 0.7% | 1.3% |
+  | Trusted precision | 60.0% (= baseline) | 100% |
+  | Flag recall | 60.0% | 100% |
+
+  Lessons from the run (all fixed in code, no prompt change): the model returns dates, batch numbers and units ("1 No", "30 TAB") as cells despite the prompt, so `columns.py` drops non-number headers and reads numbers with units; mislabelled columns (sample 6 prints the rate under "AMOUNT", the charged amount under "TOTALAMT") are resolved by rate × qty = amount; the model marks the first page of every batch as a new bill (only believed when the open bill has printed its total or the label changes); and it returns two entries for one image when two bills share a page (sample 7: both kept). A partial bill is never reconciled against a subtotal (R7).
+  Open, for M3: passed-but-wrong dev documents are 10 and 13 (roles: R1, R2). Sample 2's half-row shift is caught by the bill total (−30.00) but not located (name grounding P3 is deferred). Quantity/rate gaps on dev: sample 12 has no rate column (the key derives 80.00 from Gross), sample 13 prints no quantity on 12 pharmacy rows (the key assumes 1), sample 3 is rotated and handwritten (Rs/Ps columns, M1.5).
 - Tracing on Render (2026-11-21): no traces arrived because Render never had the LangSmith variables (`.env` is not in the image; `render.yaml` only set `GOOGLE_API_KEY`), and the old "tracing on" log line was lost because `tracing.setup()` runs before logging is configured. Fixed: `tracing.status()` is logged by `app/main.py` at startup with the reason when off; `render.yaml` lists the LangSmith variables (key `sync: false`, environment `production`, images off).
 - Runner notes: `eval/backends.py` swaps only the model call (OpenAI-compatible API); images are re-saved as RGB because SGLang's Qwen processor rejects grayscale.
 
@@ -92,8 +108,8 @@ Lean M1 (owner, 2026-12-03). One unit at a time; each ends with offline tests an
 | ~~M1.1~~ ✅ | `app/core/settings.py` (one settings object) and `app/models/internal.py` (`Word`, `TextLine`, `PageText`), new modules beside the old pipeline | Settings read once; models validated by tests; old pipeline and its tests untouched |
 | ~~M1.2~~ ✅ | `pipeline/ingest.py`: detect type from first bytes, render PDF pages (200 DPI, matching the OCR benchmark), EXIF orientation for images, `page_hash` | All 15 samples render with the right page count, including damaged streams; offline tests |
 | ~~M1.3~~ ✅ | `pipeline/page_text.py`: PDF text layer with word positions + quality check (P1) | Sample 7's garbage layer is rejected; samples 9 and 10 accepted; tests on both |
-| M1.4 | `pipeline/ocr.py`: RapidOCR (CPU) words → `TextLine`s; choose the model size by measuring | Seconds per page and share of answer-key amounts found (via `eval/ocr_bench.py`) recorded for server vs smaller models; choice recorded here |
-| M1.5 | `pipeline/rotation.py`: retry at 90/180/270° when text is weak | Sample 3 comes out upright; no upright page is rotated |
+| ~~M1.4~~ ✅ | `pipeline/ocr.py`: RapidOCR (CPU) words → `TextLine`s; choose the model size by measuring | Seconds per page and share of answer-key amounts found (via `eval/ocr_bench.py`) recorded for server vs smaller models; choice recorded here |
+| M1.5 (deferred to after M3) | `pipeline/rotation.py`: retry at 90/180/270° when text is weak | Sample 3 comes out upright; no upright page is rotated |
 
 Lean milestones (owner, 2026-12-03). Deferred work is listed after them.
 
@@ -101,7 +117,7 @@ Lean milestones (owner, 2026-12-03). Deferred work is listed after them.
 |---|---|---|
 | M0 | Answer key v2, scorer, baseline | Done 2026-11-20 |
 | M1 | Ingest, page text with positions (stages 1–2) | Every sample page has words with positions from the right source; sample 3 upright |
-| M2 | Extraction in 2-page batches, grounding, arithmetic (stages 4–6) | Contract output for all 15 samples; `run_eval --format contract` line recall ≥ the Gemini r7 run (dev 92.3%, pages counted); ungrounded rate measured |
+| M2 ✅ 2026-12-04 | Extraction in 2-page batches, grounding, arithmetic (stages 4–6) | Contract output for all 15 samples; `run_eval --format contract` line recall ≥ the Gemini r7 run (dev 92.3%, pages counted); ungrounded rate measured |
 | M3 | Roles, confidence and status, output views (stages 7, 10, 11); injected-error tests (§11.4) | Samples 4, 10, 13 and 14 get the right roles; every `passed` dev document fully correct; flag recall measured |
 | M4 | Synchronous API for the new pipeline (`POST /v2/extract`), product page switched to it, Cloud Run deploy | New pipeline live behind the demo; old endpoints kept until then |
 | M5 | Tune to targets | Targets in `project-overview.md` met on the test split |
@@ -122,7 +138,7 @@ Deferred (after the lean version works; each needs the owner's go-ahead):
 
 ## Open Questions
 
-- RapidOCR speed on Cloud Run: server models took ~29 s per scanned page on the M2, and Cloud Run CPUs are slower. A synchronous request over a long scanned bill will time out. M1.4 measures smaller models; the GPU option (L1) stays available behind the same OCR interface.
+- RapidOCR speed on Cloud Run: v5 mobile takes ~3–6 s per scanned page on the M2; Cloud Run CPUs are slower, so a 10-page scan may take about a minute of OCR inside a synchronous request. Measure at M4; the GPU option (L1) stays available behind the same OCR interface.
 - Gemini's daily limit today: ~30 calls ran on 2026-12-03 without a quota error, more than the 20/day measured on 2026-11-20. Measure before M2 sizes batches and budgets.
 - ~~GPU for the self-hosted comparison endpoint~~ Resolved 2026-11-21: the owner chose 1× A100-80GB (default `SERVE_GPU` in `serving/modal_vllm.py`).
 
