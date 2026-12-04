@@ -9,6 +9,7 @@ __pycache__/
 *.pyc
 .DS_Store
 *.pdf
+!app/static/samples/*.pdf
 eval/
 serving/
 tests/

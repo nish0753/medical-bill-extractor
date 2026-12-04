@@ -1,4 +1,5 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, field_validator
@@ -237,6 +238,9 @@ async def _extract_from_file(file: UploadFile) -> dict:
 
 
 INDEX_HTML = os.path.join(os.path.dirname(__file__), "static", "index.html")
+SAMPLES_DIR = os.path.join(os.path.dirname(__file__), "static", "samples")
+# Synthetic sample bills for the upload demo (scripts/make_sample_bills.py); never real patient bills.
+app.mount("/samples", StaticFiles(directory=SAMPLES_DIR), name="samples")
 
 
 @app.get("/", include_in_schema=False)

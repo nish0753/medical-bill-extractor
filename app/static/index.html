@@ -131,6 +131,19 @@
     .nav-links a:not(.keep) { display: none; }
     section { padding: 56px 0; }
   }
+  .samples { margin-bottom: 18px; }
+  .samples-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; font-size: 14px; color: var(--ink-2); }
+  .samples-head b { color: var(--ink); font-weight: 600; }
+  .samples-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .sample { display: flex; gap: 12px; align-items: center; text-align: left; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; font: inherit; color: inherit; transition: border-color .15s, box-shadow .15s; }
+  .sample:hover, .sample:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
+  .sample[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .sample img { width: 56px; height: 72px; object-fit: cover; object-position: top; border-radius: 6px; border: 1px solid var(--line); flex: none; background: #fff; }
+  .sample b { display: block; font-size: 14px; font-weight: 600; }
+  .sample small { display: block; font-size: 12px; color: var(--ink-2); line-height: 1.35; margin-top: 2px; }
+  .sample a { font-size: 12px; color: var(--accent); }
+  .samples-or { text-align: center; font-size: 13px; color: var(--ink-2); margin: 14px 0 12px; }
+  @media (max-width: 720px) { .samples-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -258,9 +271,28 @@
 <section id="try">
   <div class="wrap">
     <h2>Try it</h2>
-    <p class="sub">Upload a bill and see the extracted line items. Please use a sample or redacted bill, not one with real patient details.</p>
+    <p class="sub">Pick a sample bill or upload your own and see the extracted line items. If you upload, please use a redacted bill, not one with real patient details.</p>
 
     <div class="try">
+      <div class="samples" aria-labelledby="samples-title">
+        <div class="samples-head"><span id="samples-title"><b>No bill handy?</b> Try one of our sample bills. They are made up, so they are safe to share.</span></div>
+        <div class="samples-grid">
+          <button type="button" class="sample" data-src="/samples/hospital-bill.pdf" data-name="sample-hospital-bill.pdf" aria-pressed="false">
+            <img src="/samples/hospital-bill.thumb.png" alt="" loading="lazy">
+            <span><b>Hospital bill</b><small>2-page PDF · 16 items in 5 sections · discount and advance</small></span>
+          </button>
+          <button type="button" class="sample" data-src="/samples/pharmacy-invoice.jpg" data-name="sample-pharmacy-invoice.jpg" aria-pressed="false">
+            <img src="/samples/pharmacy-invoice.thumb.png" alt="" loading="lazy">
+            <span><b>Pharmacy invoice</b><small>Scanned photo · 7 medicines · GST and round-off</small></span>
+          </button>
+          <button type="button" class="sample" data-src="/samples/clinic-receipt.png" data-name="sample-clinic-receipt.png" aria-pressed="false">
+            <img src="/samples/clinic-receipt.thumb.png" alt="" loading="lazy">
+            <span><b>Clinic receipt</b><small>Image · 4 services · amounts only</small></span>
+          </button>
+        </div>
+      </div>
+      <div class="samples-or">or upload your own</div>
+
       <label class="drop" id="drop">
         <input type="file" id="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" hidden>
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#0e7c6b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
@@ -324,7 +356,23 @@
     status.innerHTML = (spin ? '<span class="spinner"></span>' : "") + esc(msg);
   }
 
-  input.addEventListener("change", () => choose(input.files[0]));
+  const sampleButtons = document.querySelectorAll(".sample");
+  sampleButtons.forEach((btn) => btn.addEventListener("click", async () => {
+    if (go.disabled && file) return; // an extraction is already running
+    sampleButtons.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+    setStatus("Loading the sample bill…", false, true);
+    try {
+      const res = await fetch(btn.dataset.src);
+      if (!res.ok) throw new Error("The sample could not be loaded (" + res.status + ").");
+      const blob = await res.blob();
+      choose(new File([blob], btn.dataset.name, { type: blob.type }));
+      go.click(); // start right away: one click from sample to result
+    } catch (err) {
+      setStatus(err.message, true);
+    }
+  }));
+
+  input.addEventListener("change", () => { sampleButtons.forEach((b) => b.setAttribute("aria-pressed", "false")); choose(input.files[0]); });
   ["dragenter", "dragover"].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.remove("over"); }));
   drop.addEventListener("drop", (ev) => choose(ev.dataTransfer.files[0]));
